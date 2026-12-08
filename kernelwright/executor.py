@@ -1,0 +1,180 @@
+"""Executors: the only place that touches a GPU.
+
+The loop never imports torch. It talks to an :class:`Executor`, which is why
+the whole search can be exercised on a CPU with :class:`FakeExecutor` and the
+same code runs unchanged on Kaggle's T4s with :class:`TritonExecutor`.
+"""
+
+from __future__ import annotations
+
+import traceback
+from dataclasses import dataclass
+from typing import Any, Protocol
+
+from .types import Case, Task
+
+
+class CompileError(RuntimeError):
+    pass
+
+
+@dataclass
+class Compiled:
+    src: str
+    fn: Any
+
+
+class Executor(Protocol):
+    name: str
+
+    def compile(self, src: str, entry: str) -> Compiled: ...
+
+    def outputs(self, compiled: Compiled, task: Task, case: Case) -> list[Any]: ...
+
+    def reference_outputs(self, task: Task, case: Case) -> list[Any]: ...
+
+    def bench(self, compiled: Compiled, task: Task, case: Case, warmup_ms: int, rep_ms: int) -> float: ...
+
+    def close_enough(self, got: list[Any], want: list[Any], case: Case) -> tuple[bool, str]: ...
+
+
+# ---------------------------------------------------------------------------
+# CPU executor used by the tests and by `--dry-run`
+# ---------------------------------------------------------------------------
+
+
+class FakeExecutor:
+    """Deterministic stand-in with no torch, no CUDA, no Triton.
+
+    Candidate source is read for two markers so tests can script outcomes:
+
+    * ``# WRONG``  -> correct shape, wrong values (mismatch path)
+    * ``# SPEED=x`` -> claims speedup x over the baseline
+    """
+
+    name = "fake"
+    baseline_ms = 1.0
+
+    def __init__(self) -> None:
+        self._compiled = 0
+
+    def compile(self, src: str, entry: str) -> Compiled:
+        if "SYNTAX_ERROR" in src:
+            raise CompileError("SyntaxError: invalid syntax (scripted)")
+        self._compiled += 1
+        return Compiled(src=src, fn=entry)
+
+    def _values(self, task: Task, case: Case, bad: bool) -> list[float]:
+        n = max(1, case.shape[-1] if case.shape else 1)
+        base = float(len(task.id))
+        return [base + (0.0 if not bad else 1.0)] * min(n, 8)
+
+    def outputs(self, compiled: Compiled, task: Task, case: Case) -> list[float]:
+        return self._values(task, case, bad="# WRONG" in compiled.src)
+
+    def reference_outputs(self, task: Task, case: Case) -> list[float]:
+        return self._values(task, case, bad=False)
+
+    def bench(self, compiled: Compiled, task: Task, case: Case, warmup_ms: int, rep_ms: int) -> float:
+        speed = 1.0
+        for token in compiled.src.split():
+            if token.startswith("SPEED="):
+                try:
+                    speed = float(token.split("=", 1)[1])
+                except ValueError:
+                    pass
+        return self.baseline_ms / max(speed, 1e-6)
+
+    def close_enough(self, got: list[Any], want: list[Any], case: Case) -> tuple[bool, str]:
+        if len(got) != len(want):
+            return False, f"length {len(got)} != {len(want)}"
+        for i, (g, w) in enumerate(zip(got, want)):
+            if abs(float(g) - float(w)) > case.atol + case.rtol * abs(float(w)):
+                return False, f"index {i}: {g} != {w}"
+        return True, ""
+
+
+# ---------------------------------------------------------------------------
+# Real executor: torch + Triton, imported lazily
+# ---------------------------------------------------------------------------
+
+
+class TritonExecutor:
+    """Runs candidate kernels on the local CUDA device."""
+
+    name = "triton"
+
+    def __init__(self, device: str = "cuda") -> None:
+        import torch  # noqa: F401  (fail fast if torch is missing)
+        import triton  # noqa: F401
+
+        self.device = device
+        self._refs: dict[str, Any] = {}
+
+    def _torch(self):
+        import torch
+
+        return torch
+
+    def compile(self, src: str, entry: str) -> Compiled:
+        namespace: dict[str, Any] = {"__name__": "kernelwright.candidate"}
+        try:
+            exec(compile(src, "<candidate>", "exec"), namespace)  # noqa: S102
+        except Exception as exc:  # noqa: BLE001 - report, never crash the loop
+            raise CompileError(f"{type(exc).__name__}: {exc}") from exc
+        fn = namespace.get(entry)
+        if fn is None:
+            raise CompileError(f"entry point {entry!r} not defined")
+        return Compiled(src=src, fn=fn)
+
+    def _inputs(self, task: Task, case: Case):
+        from . import references
+
+        spec = references.get(task.id)
+        return spec.make_inputs(case.shape, case.dtype, self.device)
+
+    def outputs(self, compiled: Compiled, task: Task, case: Case) -> list[Any]:
+        from . import references
+
+        spec = references.get(task.id)
+        return [spec.call(compiled.fn, self._inputs(task, case))]
+
+    def reference_outputs(self, task: Task, case: Case) -> list[Any]:
+        from . import references
+
+        spec = references.get(task.id)
+        return [spec.ref(self._inputs(task, case))]
+
+    def bench(self, compiled: Compiled, task: Task, case: Case, warmup_ms: int, rep_ms: int) -> float:
+        import triton
+
+        from . import references
+
+        spec = references.get(task.id)
+        args = self._inputs(task, case)
+        fn = compiled.fn
+        return float(
+            triton.testing.do_bench(
+                lambda: spec.call(fn, args),
+                warmup=warmup_ms,
+                rep=rep_ms,
+                return_mode="median",
+            )
+        )
+
+    def close_enough(self, got: list[Any], want: list[Any], case: Case) -> tuple[bool, str]:
+        torch = self._torch()
+        g, w = got[0], want[0]
+        if not torch.isfinite(g.float()).all():
+            return False, "non-finite output"
+        try:
+            torch.testing.assert_close(g.float(), w.float(), atol=case.atol, rtol=case.rtol)
+        except AssertionError as exc:
+            first = str(exc).strip().splitlines()[0]
+            return False, first[:300]
+        return True, ""
+
+
+def describe_exception(exc: BaseException) -> str:
+    tb = traceback.format_exception_only(type(exc), exc)
+    return "".join(tb).strip()

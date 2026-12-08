@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kernelwright"
+version = "0.1.0"
+description = "Evolutionary Triton kernel search with a statistical correctness/speed gate"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = []
+
+[project.optional-dependencies]
+gpu = ["torch", "triton"]
+dev = ["pytest"]
+
+[project.scripts]
+kernelwright = "kernelwright.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["kernelwright*"]

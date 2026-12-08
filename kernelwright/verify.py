@@ -1,0 +1,137 @@
+"""The gate: compile, check correctness, then decide whether a speedup is real."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .executor import CompileError, Executor
+from .stats import decide, stable
+from .types import Budget, Task, Trial
+
+
+def _first_failure(executor: Executor, compiled: Any, task: Task, budget: Budget) -> tuple[int, str]:
+    """Return (shapes_passed, first error message)."""
+    passed = 0
+    first = ""
+    for case in task.cases:
+        try:
+            got = executor.outputs(compiled, task, case)
+            want = executor.reference_outputs(task, case)
+            ok, msg = executor.close_enough(got, want, case)
+        except Exception as exc:  # noqa: BLE001
+            ok, msg = False, f"{type(exc).__name__}: {exc}"
+        if ok:
+            passed += 1
+        elif not first:
+            first = msg
+    return passed, first
+
+
+def _measure(
+    executor: Executor,
+    candidate: Any,
+    baseline: Any,
+    task: Task,
+    budget: Budget,
+    shapes_ok: list[bool],
+) -> tuple[list[float], list[float], list[float]]:
+    """Interleaved A/B rounds: (speedups, candidate_ms, baseline_ms)."""
+    speedups: list[float] = []
+    cand_ms: list[float] = []
+    base_ms: list[float] = []
+    for _ in range(budget.bench_rounds):
+        for case, ok in zip(task.cases, shapes_ok):
+            if not ok:
+                continue
+            t_c = executor.bench(candidate, task, case, budget.warmup_ms, budget.rep_ms)
+            t_b = executor.bench(baseline, task, case, budget.warmup_ms, budget.rep_ms)
+            cand_ms.append(t_c)
+            base_ms.append(t_b)
+            if t_c > 0:
+                speedups.append(t_b / t_c)
+    return speedups, cand_ms, base_ms
+
+
+def run_trial(
+    executor: Executor,
+    task: Task,
+    baseline: Any,
+    src: str,
+    generation: int,
+    candidate: int,
+    budget: Budget,
+) -> Trial:
+    trial = Trial(
+        task_id=task.id,
+        generation=generation,
+        candidate=candidate,
+        src=src,
+        ok=False,
+        error_kind="compile",
+        shapes_total=len(task.cases),
+    )
+
+    try:
+        compiled = executor.compile(src, task.entry)
+    except CompileError as exc:
+        trial.error = str(exc)
+        return trial
+    except Exception as exc:  # noqa: BLE001
+        trial.error = f"{type(exc).__name__}: {exc}"
+        return trial
+
+    passed, first_error = _first_failure(executor, compiled, task, budget)
+    trial.shapes_passed = passed
+    if passed == 0:
+        trial.error_kind = "mismatch"
+        trial.error = first_error or "no case produced a comparable output"
+        return trial
+
+    shapes_ok = []
+    for case in task.cases:
+        try:
+            got = executor.outputs(compiled, task, case)
+            want = executor.reference_outputs(task, case)
+            shapes_ok.append(executor.close_enough(got, want, case)[0])
+        except Exception:  # noqa: BLE001
+            shapes_ok.append(False)
+
+    try:
+        speedups, cand_ms, base_ms = _measure(
+            executor, compiled, baseline, task, budget, shapes_ok
+        )
+    except Exception as exc:  # noqa: BLE001
+        trial.error_kind = "runtime"
+        trial.error = f"{type(exc).__name__}: {exc}"
+        return trial
+
+    if not speedups:
+        trial.error_kind = "runtime"
+        trial.error = "no case could be timed"
+        return trial
+
+    passes, med, lo, hi = decide(speedups, budget.min_speedup, budget.require_ci, budget.seed)
+    trial.speedup = med
+    trial.speedup_lo = lo
+    trial.speedup_hi = hi
+    trial.ms_candidate = min(cand_ms) if cand_ms else 0.0
+    trial.ms_baseline = min(base_ms) if base_ms else 0.0
+    trial.meta["baseline_stable"] = stable(base_ms)
+    trial.meta["rounds"] = len(speedups)
+
+    full = passed == len(task.cases)
+    if not full:
+        trial.error_kind = "mismatch"
+        trial.error = first_error or "wrong on some shapes"
+        trial.ok = False
+        return trial
+
+    if not passes:
+        trial.error_kind = "slow"
+        trial.error = f"speedup {med:.3f} (95% CI {lo:.3f}-{hi:.3f}) < {budget.min_speedup}"
+        trial.ok = False
+        return trial
+
+    trial.ok = True
+    trial.error_kind = "ok"
+    return trial
