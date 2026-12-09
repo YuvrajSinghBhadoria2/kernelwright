@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import audit as audit_mod
 from . import report, smoke
 from .executor import FakeExecutor, TritonExecutor
 from .loop import run
@@ -59,12 +60,20 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--no-ci", action="store_true", help="gate on the median instead of the CI lower bound")
     r.add_argument("--seed", type=int, default=0)
 
-    s = sub.add_parser("smoke", help="check the baseline kernels before a real run")
-    s.add_argument("--tasks", type=Path, default=Path("tasks"))
-    s.add_argument("--only", nargs="*", default=None, help="task ids to check")
-    s.add_argument("--dry-run", action="store_true", help="use the CPU fake executor")
-    s.add_argument("--rounds", type=int, default=5)
-    s.add_argument("--strict", action="store_true", help="exit non-zero if any task fails")
+    l = sub.add_parser("smoke", help="check the baseline kernels before a real run")
+    l.add_argument("--tasks", type=Path, default=Path("tasks"))
+    l.add_argument("--only", nargs="*", default=None, help="task ids to check")
+    l.add_argument("--dry-run", action="store_true", help="use the CPU fake executor")
+    l.add_argument("--rounds", type=int, default=5)
+    l.add_argument("--strict", action="store_true", help="exit non-zero if any task fails")
+
+    a = sub.add_parser("audit", help="re-measure an accepted candidate against its baseline")
+    a.add_argument("--tasks", type=Path, default=Path("tasks"))
+    a.add_argument("--task", required=True, help="task id the candidate belongs to")
+    a.add_argument("--src", type=Path, required=True, help="candidate source file")
+    a.add_argument("--rounds", type=int, default=9, help="interleaved rounds (more is tighter)")
+    a.add_argument("--min-speedup", type=float, default=1.05)
+    a.add_argument("--dry-run", action="store_true", help="use the CPU fake executor")
     return p
 
 
@@ -101,10 +110,27 @@ def _cmd_smoke(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_audit(args: argparse.Namespace) -> int:
+    tasks = [t for t in load_tasks(args.tasks) if t.id == args.task]
+    if not tasks:
+        print(f"no task {args.task!r} in {args.tasks}", file=sys.stderr)
+        return 1
+    if not args.src.exists():
+        print(f"no such candidate: {args.src}", file=sys.stderr)
+        return 1
+    executor = FakeExecutor() if args.dry_run else TritonExecutor()
+    budget = Budget(bench_rounds=args.rounds, min_speedup=args.min_speedup)
+    trial = audit_mod.audit(executor, tasks[0], args.src, budget)
+    print(audit_mod.to_markdown(trial, tasks[0], budget))
+    return 0 if trial.ok else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == "smoke":
         return _cmd_smoke(args)
+    if args.cmd == "audit":
+        return _cmd_audit(args)
     if args.cmd != "run":
         return 2
 

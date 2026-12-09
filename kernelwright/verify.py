@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .executor import CompileError, Executor
-from .stats import decide, stable
+from .stats import bootstrap_ci, decide, median, stable
 from .types import Budget, Task, Trial
 
 
@@ -38,11 +38,17 @@ def _measure(
     task: Task,
     budget: Budget,
     shapes_ok: list[bool],
-) -> tuple[list[float], list[float], list[list[float]]]:
-    """Interleaved A/B rounds: (speedups, candidate_ms, baseline_ms per shape)."""
+) -> tuple[list[float], list[float], list[list[float]], list[list[float]]]:
+    """Interleaved A/B rounds.
+
+    Returns (pooled speedups, candidate_ms, baseline_ms per shape, speedups per
+    shape). The per-shape series is what makes a pooled 1.5x honest: it shows
+    whether the win is one shape carrying the rest.
+    """
     speedups: list[float] = []
     cand_ms: list[float] = []
     base_ms: list[list[float]] = [[] for _ in task.cases]
+    per_shape: list[list[float]] = [[] for _ in task.cases]
     for _ in range(budget.bench_rounds):
         for index, (case, ok) in enumerate(zip(task.cases, shapes_ok)):
             if not ok:
@@ -53,7 +59,8 @@ def _measure(
             base_ms[index].append(t_b)
             if t_c > 0:
                 speedups.append(t_b / t_c)
-    return speedups, cand_ms, base_ms
+                per_shape[index].append(t_b / t_c)
+    return speedups, cand_ms, base_ms, per_shape
 
 
 def run_trial(
@@ -94,7 +101,7 @@ def run_trial(
         return trial
 
     try:
-        speedups, cand_ms, base_ms = _measure(
+        speedups, cand_ms, base_ms, per_shape = _measure(
             executor, compiled, baseline, task, budget, shapes_ok
         )
     except Exception as exc:  # noqa: BLE001
@@ -122,6 +129,17 @@ def run_trial(
     trial.meta["baseline_stable"] = not unstable
     trial.meta["unstable_shapes"] = unstable
     trial.meta["rounds"] = len(speedups)
+    trial.meta["per_shape"] = [
+        {
+            "shape": list(task.cases[i].shape),
+            "speedup": round(median(xs), 4) if xs else 0.0,
+            "lo": round(bootstrap_ci(xs, seed=budget.seed)[0], 4) if xs else 0.0,
+            "hi": round(bootstrap_ci(xs, seed=budget.seed)[1], 4) if xs else 0.0,
+            "ms_baseline": round(median(base_ms[i]), 6) if base_ms[i] else 0.0,
+            "rounds": len(xs),
+        }
+        for i, xs in enumerate(per_shape)
+    ]
 
     full = passed == len(task.cases)
     if not full:
