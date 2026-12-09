@@ -1,0 +1,96 @@
+{
+  "executor": "triton",
+  "proposer": "transformers",
+  "seconds": 1420.9,
+  "stopped_early": false,
+  "budget": {
+    "max_generations": 8,
+    "candidates_per_generation": 3,
+    "bench_rounds": 5,
+    "warmup_ms": 25,
+    "rep_ms": 100,
+    "min_speedup": 1.05,
+    "require_ci": true,
+    "seed": 0,
+    "max_minutes": 300
+  },
+  "accepted": 0,
+  "rejected_by_kind": {
+    "mismatch": 33,
+    "slow": 11,
+    "compile": 4
+  },
+  "frontier": {
+    "silu_mul": [
+      {
+        "task_id": "silu_mul",
+        "generation": 6,
+        "candidate": 1,
+        "src_sha": "2ece03c5ff32",
+        "ok": false,
+        "error_kind": "slow",
+        "error": "speedup 1.078 (95% CI 1.047-3.040) < 1.05",
+        "speedup": 1.0781,
+        "speedup_lo": 1.0469,
+        "speedup_hi": 3.0404,
+        "ms_candidate": 0.004096,
+        "ms_baseline": 0.00424,
+        "shapes_passed": 3,
+        "shapes_total": 3,
+        "meta": {
+          "shape_ok": [
+            true,
+            true,
+            true
+          ],
+          "shapes": [
+            [
+              1048576
+            ],
+            [
+              11008
+            ],
+            [
+              14336
+            ]
+          ],
+          "baseline_stable": true,
+          "unstable_shapes": [],
+          "rounds": 15,
+          "per_shape": [
+            {
+              "shape": [
+                1048576
+              ],
+              "speedup": 3.0435,
+              "lo": 3.0238,
+              "hi": 3.071,
+              "ms_baseline": 0.032528,
+              "rounds": 5
+            },
+            {
+              "shape": [
+                11008
+              ],
+              "speedup": 1.0388,
+              "lo": 1.0349,
+              "hi": 1.0469,
+              "ms_baseline": 0.004288,
+              "rounds": 5
+            },
+            {
+              "shape": [
+                14336
+              ],
+              "speedup": 1.0781,
+              "lo": 1.0469,
+              "hi": 1.0938,
+              "ms_baseline": 0.004432,
+              "rounds": 5
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

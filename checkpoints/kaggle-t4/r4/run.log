@@ -1,0 +1,86 @@
+log -> /kaggle/working/run.log
+$ git clone --depth 80 https://github.com/YuvrajSinghBhadoria2/kernelwright.git /kaggle/working/kernelwright
+head: 105237f feat: audit the 1.54x on the GPU, per shape (kernel v8)
+$ /usr/bin/python3 -m pip install -q -U bitsandbytes
+transformers 5.20.2 · accelerate 1.15.0
+bitsandbytes 0.50.2
+torch 2.11.0+cu130 · triton 3.6.0
+cuda:0 Tesla T4 14.6 GiB sm_75 cores 40
+cuda:1 Tesla T4 14.6 GiB sm_75 cores 40
+| task | compiles | correct | timing | ms | note |
+|---|---|---|---|---|---|
+| rmsnorm | yes | 4/4 | stable | 0.0186 |  |
+| silu_mul | yes | 3/3 | stable | 0.0325 |  |
+
+2/2 usable: ['rmsnorm', 'silu_mul']
+no GH_TOKEN secret; checkpoints stay in /kaggle/working only: ImportError
+autopush: off
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[rmsnorm g0 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g0 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g0 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[silu_mul g0 c0] slow 1.030x (1.008-1.094) correct=3/3
+[silu_mul g0 c1] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g0 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g1 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g1 c1] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g1 c2] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g2 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g2 c1] slow 1.026x (1.011-1.093) correct=3/3
+[silu_mul g2 c2] slow 1.022x (1.008-1.104) correct=3/3
+[silu_mul g3 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g3 c1] slow 1.034x (1.011-1.100) correct=3/3
+[silu_mul g3 c2] slow 1.023x (1.000-1.101) correct=3/3
+[silu_mul g4 c0] slow 1.022x (1.008-1.104) correct=3/3
+[silu_mul g4 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g4 c2] slow 1.059x (1.047-3.057) correct=3/3
+[silu_mul g5 c0] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g5 c1] slow 1.039x (1.011-1.102) correct=3/3
+[silu_mul g5 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g6 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g6 c1] slow 1.078x (1.047-3.040) correct=3/3
+[silu_mul g6 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g7 c0] slow 1.019x (1.008-1.099) correct=3/3
+[silu_mul g7 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g7 c2] slow 1.037x (1.008-1.104) correct=3/3
+# kernelwright run
+
+- executor: `triton`  ·  proposer: `transformers`
+- generations: 8  ·  candidates/gen: 3  ·  bench rounds: 5
+- wall clock: 23.7 min  ·  trials: 48  ·  accepted: 0
+
+
+## Per task
+
+| task | speedup | 95% CI | correct | gen | status |
+|---|---|---|---|---|---|
+| rmsnorm | – | – | – | – | nothing correct was measured |
+| silu_mul | 1.078x | 1.047–3.040 | 3/3 | 6 | rejected: CI lower bound 1.047 < 1.05 |
+
+## Why candidates were rejected
+
+- `mismatch`: 33
+- `slow`: 11
+- `compile`: 4
+

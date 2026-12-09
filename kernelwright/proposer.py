@@ -46,6 +46,11 @@ Rules:
   changed and the shape you expect it to help.
 - Returning the current kernel with renames, reordered expressions or extra
   comments is a failed attempt: the harness measures it at 1.00x and rejects it.
+- The launch grid must cover the whole tensor. If BLOCK is a meta-parameter the
+  grid MUST read it back from meta (see the autotune template below). A constant
+  `cdiv(n, 1024)` next to an autotuned BLOCK is a bug: it silently leaves part of
+  the output unwritten when the tuner picks a smaller block, and the run is
+  recorded as wrong.
 
 Mechanisms that actually move these kernels on a T4 - pick ONE and commit to it:
 - launch geometry: size BLOCK so each thread handles 4-16 elements, and set

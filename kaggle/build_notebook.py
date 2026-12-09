@@ -95,7 +95,7 @@ ROOT = pathlib.Path("/kaggle/working/kernelwright")
 # Measured on a T4: ~24 s per trial (7B in 4-bit, ~600 output tokens), so
 # 8 x 3 x 3 tasks is ~70 trials, roughly 30-45 min of a 30 h weekly quota.
 # Use 1 for a plumbing check.
-TASK_IDS: list[str] = []          # [] = every task
+TASK_IDS: list[str] = ["rmsnorm", "silu_mul"]   # [] = every task
 GENERATIONS = 8
 CANDIDATES = 3
 ROUNDS = 5
@@ -105,7 +105,7 @@ MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
 # A run directory per proposer revision: r1 was the first prompt (4 trials, 0
 # accepted). Bump this whenever the prompt changes, or `--resume` will skip the
 # indices the old prompt already used.
-RUN = "r3"
+RUN = "r4"
 
 # Set this to a committed candidate's path to re-measure it and stop:
 #   AUDIT = "checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py"

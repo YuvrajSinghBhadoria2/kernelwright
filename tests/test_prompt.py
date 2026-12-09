@@ -39,6 +39,11 @@ class TestBuildPrompt(unittest.TestCase):
         self.assertIn("Conflicting meta-parameters", prompt)
         self.assertIn("must NOT pass", prompt)
 
+    def test_prompt_forbids_a_stale_grid_with_autotune(self):
+        prompt = build_prompt(TASK, [], Budget())
+        self.assertIn("grid MUST read it back from meta", prompt)
+        self.assertIn("silently leaves part of", prompt)
+
     def test_named_shapes_the_candidate_got_wrong(self):
         bad = Trial(
             task_id="demo",

@@ -137,6 +137,26 @@ def import_source(src: str, entry: str, directory: Path | None = None) -> Any:
     return fn
 
 
+def poison(torch_mod: Any, like: Any, value: float = float("nan"), count: int = 3) -> None:
+    """Fill ``count`` buffers the size of ``like`` with NaN, then drop them.
+
+    CUDA's caching allocator reuses freed blocks of the same size, so a
+    candidate that allocates with ``torch.empty_like`` and then fails to write
+    part of its output can read whatever the *previous* kernel left there. On
+    run r4 that produced a false pass: a kernel whose grid under-covered the
+    tensor scored 3.04x while its unwritten span still held the baseline's own
+    correct answer. NaN makes the hole visible — ``close_enough`` reports
+    "non-finite output".
+
+    A correct kernel overwrites every element the reference compares, so this
+    can never fail one.
+    """
+    buf = None
+    for _ in range(count):
+        buf = torch_mod.full_like(like, value)
+    del buf
+
+
 class TritonExecutor:
     """Runs candidate kernels on the local CUDA device."""
 
@@ -167,7 +187,9 @@ class TritonExecutor:
         from . import references
 
         spec = references.get(task.id)
-        return [spec.call(compiled.fn, self.inputs(task, case))]
+        args = self.inputs(task, case)
+        poison(self._torch(), args[0])
+        return [spec.call(compiled.fn, args)]
 
     def reference_outputs(self, task: Task, case: Case) -> list[Any]:
         from . import references
