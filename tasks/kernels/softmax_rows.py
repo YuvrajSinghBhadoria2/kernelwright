@@ -19,8 +19,11 @@ def _softmax_kernel(X, Y, stride, N, BLOCK: tl.constexpr):
     cols = tl.arange(0, BLOCK)
     n_blocks = tl.cdiv(N, BLOCK)
 
-    m = tl.full((), float("-inf"), tl.float32)
-    for b in range(0, n_blocks):
+    # Seed the running max from the first chunk: no tl.full() with a 0-d shape,
+    # which is the one form of initialisation that changes between releases.
+    x = tl.load(x_row + cols, mask=cols < N, other=float("-inf")).to(tl.float32)
+    m = tl.max(x, axis=0)
+    for b in range(1, n_blocks):
         offs = b * BLOCK + cols
         x = tl.load(x_row + offs, mask=offs < N, other=float("-inf")).to(tl.float32)
         m = tl.maximum(m, tl.max(x, axis=0))

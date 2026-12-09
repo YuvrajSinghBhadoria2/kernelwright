@@ -29,7 +29,8 @@ tasks/*.json ──> proposer ──> candidate source
   several shapes, including odd ones. A fast kernel that is wrong on `rows=17` is
   not a win.
 - **Paired timing.** Rounds alternate candidate/baseline so a clock change hits
-  both arms equally.
+  both arms equally, and the verdict is taken over *all* shapes and rounds
+  pooled, so a win on one shape cannot carry a loss on another.
 - **Pareto archive.** Keeps fast-but-partial candidates as parents without ever
   returning them as results.
 - **Reproducible.** Every trial logs source hash, shapes, timings and the reason
