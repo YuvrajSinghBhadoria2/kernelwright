@@ -1,17 +1,15 @@
-# Figures — 72 candidates, 3 tasks, 39 min, 0 accepted
+# Figures — r2
 
 ![summary](00_summary.png)
 
-Gate: a candidate ships only when the lower bound of its 95% bootstrap CI clears 1.05$\times$, pooled over every shape and round.
+72 candidates · 0 shipped · 39 min. The gate: a candidate ships only when the lower bound of its 95% bootstrap CI clears 1.05×, pooled over every shape and round.
 
 | figure | what it shows |
 |---|---|
-| `01_search_curve.png` | every measured candidate, plus the best accepted speedup as trials accumulate |
-| `02_gate.png` | median vs CI lower bound — points below the horizontal line were real wins the gate refused |
-| `03_outcomes.png` | the budget split across accepted / slow / mismatch / compile |
-| `04_shapes.png` | accepted kernels per shape: which shape carries the pooled number |
+| `00_summary.png` | the claim, its interval, and the search that produced it |
+| `01_search_curve.png` | every timed candidate; the step line is the best accepted |
+| `02_gate.png` | each candidate's median and CI, sorted — the decision, one row each |
+| `03_outcomes.png` | proposed → correct → shipped |
+| `04_shapes.png` | accepted kernels per shape, which is where a pooled number can hide |
 
-- trials: 72  ·  accepted: 0  ·  wall clock: 39 min
-- rejections: compile 23, mismatch 46, slow 3
-
-Regenerate with `python -m kernelwright.cli figures --run checkpoints/kaggle-t4/r2 --force`.
+Regenerate with `python -m kernelwright.cli figures --run checkpoints/kaggle-t4/r2`.
