@@ -60,9 +60,10 @@ import os, subprocess, sys, time, pathlib
 REPO = "https://github.com/YuvrajSinghBhadoria2/kernelwright.git"
 ROOT = pathlib.Path("/kaggle/working/kernelwright")
 
-# Start with GENERATIONS = 1 (~15 min) to prove the plumbing, then scale up.
+# 1 = ~20 min, proves clone + model load + Triton + checkpoint push.
+# Raise to 6 (~4 h) for the real run once the plumbing is proven.
 TASK_IDS: list[str] = []          # [] = every task
-GENERATIONS = 6
+GENERATIONS = 1
 CANDIDATES = 2
 ROUNDS = 5
 MIN_SPEEDUP = 1.05
@@ -90,11 +91,26 @@ print("head:", subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--oneline"]
     cell(
         CODE,
         """
-# torch and triton ship with the Kaggle image; the proposer needs the rest.
-sh(sys.executable, "-m", "pip", "install", "-q", "-U", "transformers", "accelerate", "bitsandbytes")
+# torch and triton ship with the Kaggle image, and so do transformers and
+# accelerate. Only bitsandbytes is upgraded: pulling transformers 5.x into an
+# image built around 4.4x is an untested cliff, and nothing here needs it.
+sh(sys.executable, "-m", "pip", "install", "-q", "-U", "bitsandbytes")
 
 import torch
 import triton
+
+try:
+    import accelerate, transformers
+
+    print("transformers", transformers.__version__, "· accelerate", accelerate.__version__)
+except Exception as exc:  # noqa: BLE001
+    print("transformers/accelerate missing:", exc)
+try:
+    import bitsandbytes as bnb
+
+    print("bitsandbytes", bnb.__version__)
+except Exception as exc:  # noqa: BLE001
+    print("bitsandbytes missing -> proposer falls back to fp16 (slow but valid):", exc)
 
 print("torch", torch.__version__, "· triton", triton.__version__)
 for i in range(torch.cuda.device_count()):
