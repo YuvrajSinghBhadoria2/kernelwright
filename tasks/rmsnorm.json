@@ -1,0 +1,13 @@
+{
+  "id": "rmsnorm",
+  "title": "RMSNorm forward (one row per program)",
+  "entry": "rmsnorm",
+  "baseline": "kernels/rmsnorm.py",
+  "upstream": "vLLM vllm/model_executor/layers/layernorm.py (rms_norm kernel)",
+  "cases": [
+    { "shape": [16, 4096], "dtype": "float16", "atol": 0.02, "rtol": 0.02 },
+    { "shape": [1, 3072], "dtype": "float16", "atol": 0.02, "rtol": 0.02 },
+    { "shape": [17, 1000], "dtype": "float16", "atol": 0.02, "rtol": 0.02 },
+    { "shape": [128, 8192], "dtype": "float16", "atol": 0.02, "rtol": 0.02 }
+  ]
+}

@@ -1,0 +1,61 @@
+import unittest
+
+from kernelwright.archive import Archive
+from kernelwright.types import Trial
+
+
+def trial(src, speedup, passed, total=4, ok=None):
+    return Trial(
+        task_id="t",
+        generation=0,
+        candidate=0,
+        src=src,
+        ok=(passed == total) if ok is None else ok,
+        error_kind="ok" if (passed == total) else "mismatch",
+        speedup=speedup,
+        shapes_passed=passed,
+        shapes_total=total,
+    )
+
+
+class TestArchive(unittest.TestCase):
+    def test_faster_and_complete_dominates(self):
+        a = Archive()
+        self.assertTrue(a.add(trial("fast-correct", 1.5, 4)))
+        self.assertFalse(a.add(trial("slow-partial", 1.1, 2)))
+        self.assertEqual(len(a.frontier("t")), 1)
+
+    def test_tradeoff_keeps_both(self):
+        a = Archive()
+        self.assertTrue(a.add(trial("fast-partial", 1.9, 2)))
+        self.assertTrue(a.add(trial("slower-complete", 1.3, 4)))
+        self.assertEqual(len(a.frontier("t")), 2)
+        # The result reported to the user must be the correct one.
+        self.assertEqual(a.best("t").src, "slower-complete")
+
+    def test_duplicate_source_is_dropped(self):
+        a = Archive()
+        self.assertTrue(a.add(trial("same", 1.2, 4)))
+        self.assertFalse(a.add(trial("same", 1.2, 4)))
+        self.assertEqual(len(a.frontier("t")), 1)
+
+    def test_uncorrected_candidate_never_enters(self):
+        a = Archive()
+        self.assertFalse(a.add(trial("wrong-everywhere", 3.0, 0)))
+        self.assertIsNone(a.best("t"))
+
+    def test_runtime_failure_with_no_timing_is_ignored(self):
+        a = Archive()
+        self.assertFalse(a.add(trial("crashed", 0.0, 0)))
+
+    def test_frontier_is_sorted_by_speedup(self):
+        # Trade-offs on both axes, so nothing dominates: speed order is b, c, a.
+        a = Archive()
+        a.add(trial("a", 1.2, 4))
+        a.add(trial("b", 1.6, 2))
+        a.add(trial("c", 1.4, 3))
+        self.assertEqual([t.src for t in a.frontier("t")], ["b", "c", "a"])
+
+
+if __name__ == "__main__":
+    unittest.main()

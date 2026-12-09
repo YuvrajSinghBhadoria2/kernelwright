@@ -1,0 +1,12 @@
+{
+  "id": "silu_mul",
+  "title": "SwiGLU activation: silu(gate) * up (elementwise)",
+  "entry": "silu_mul",
+  "baseline": "kernels/silu_mul.py",
+  "upstream": "vLLM fused silu_and_mul (activation.py)",
+  "cases": [
+    { "shape": [1048576], "dtype": "float16", "atol": 0.01, "rtol": 0.01 },
+    { "shape": [11008], "dtype": "float16", "atol": 0.01, "rtol": 0.01 },
+    { "shape": [14336], "dtype": "float16", "atol": 0.01, "rtol": 0.01 }
+  ]
+}

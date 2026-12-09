@@ -1,0 +1,147 @@
+"""The loop: propose -> gate -> archive, with a checkpoint after every trial.
+
+A Kaggle session dies at 12 hours whether or not the run is finished, so the
+unit of durability is one trial. Everything is appended to ``trials.jsonl`` as
+it happens; ``--resume`` replays that file and skips completed work.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Sequence
+
+from .archive import Archive
+from .executor import CompileError, Executor
+from .proposer import Proposer
+from .types import Budget, Task, Trial
+from .verify import run_trial
+
+
+@dataclass
+class RunSummary:
+    trials: list[Trial]
+    archive: Archive
+    tasks: Sequence[Task]
+    budget: Budget
+    seconds: float
+    executor_name: str
+    proposer_name: str
+
+
+def _key(trial: Trial) -> str:
+    return f"{trial.task_id}:{trial.generation}:{trial.candidate}"
+
+
+def load_done(path: Path) -> tuple[set[str], list[Trial]]:
+    done: set[str] = set()
+    trials: list[Trial] = []
+    if not path.exists():
+        return done, trials
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        done.add(f"{row['task_id']}:{row['generation']}:{row['candidate']}")
+        trials.append(
+            Trial(
+                task_id=row["task_id"],
+                generation=row["generation"],
+                candidate=row["candidate"],
+                src="",
+                ok=row["ok"],
+                error_kind=row["error_kind"],
+                error=row.get("error", ""),
+                speedup=row["speedup"],
+                speedup_lo=row["speedup_lo"],
+                speedup_hi=row["speedup_hi"],
+                ms_candidate=row["ms_candidate"],
+                ms_baseline=row["ms_baseline"],
+                shapes_passed=row["shapes_passed"],
+                shapes_total=row["shapes_total"],
+                meta=row.get("meta", {}),
+            )
+        )
+    return done, trials
+
+
+def run(
+    tasks: Sequence[Task],
+    executor: Executor,
+    proposer: Proposer,
+    budget: Budget,
+    out_dir: Path,
+    resume: bool = False,
+    verbose: bool = True,
+) -> RunSummary:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    log_path = out_dir / "trials.jsonl"
+
+    done: set[str] = set()
+    all_trials: list[Trial] = []
+    archive = Archive()
+
+    if resume:
+        done, previous = load_done(log_path)
+        all_trials.extend(previous)
+        for t in previous:
+            archive.add(t)
+
+    started = time.time()
+    for task in tasks:
+        try:
+            baseline = executor.compile(task.baseline_src, task.entry)
+        except CompileError as exc:
+            if verbose:
+                print(f"[skip] {task.id}: baseline does not compile: {exc}")
+            continue
+
+        history: list[Trial] = [t for t in all_trials if t.task_id == task.id]
+
+        for generation in range(budget.max_generations):
+            sources = proposer.propose(task, history, budget.candidates_per_generation, budget)
+            if not sources:
+                if verbose:
+                    print(f"[{task.id}] proposer returned nothing at gen {generation}")
+                break
+
+            for index, src in enumerate(sources):
+                trial = Trial(
+                    task_id=task.id,
+                    generation=generation,
+                    candidate=index,
+                    src=src,
+                    ok=False,
+                    error_kind="compile",
+                )
+                if _key(trial) in done:
+                    continue
+
+                trial = run_trial(executor, task, baseline, src, generation, index, budget)
+                all_trials.append(trial)
+                history.append(trial)
+                archive.add(trial)
+
+                with log_path.open("a") as fh:
+                    fh.write(json.dumps(trial.to_dict()) + "\n")
+
+                if verbose:
+                    verdict = "ACCEPT" if trial.ok else trial.error_kind
+                    print(
+                        f"[{task.id} g{generation} c{index}] {verdict} "
+                        f"{trial.speedup:.3f}x "
+                        f"({trial.speedup_lo:.3f}-{trial.speedup_hi:.3f}) "
+                        f"correct={trial.shapes_passed}/{trial.shapes_total}"
+                    )
+
+    return RunSummary(
+        trials=all_trials,
+        archive=archive,
+        tasks=tasks,
+        budget=budget,
+        seconds=time.time() - started,
+        executor_name=getattr(executor, "name", "unknown"),
+        proposer_name=getattr(proposer, "name", "unknown"),
+    )

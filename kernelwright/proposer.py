@@ -1,0 +1,234 @@
+"""Proposers: the thing that writes the next kernel.
+
+Three backends, one interface:
+
+* ``ScriptedProposer``  - deterministic, used by the tests
+* ``LLMProposer``       - any OpenAI-compatible endpoint (vLLM, llama.cpp, API)
+* ``TransformersProposer`` - a local model, for Kaggle with no API key
+
+The prompt is the product. It carries the baseline source, the exact shapes,
+the hardware ceiling (a T4 is SM 7.5: fp16 only, no bf16/FP8/TMA/cp.async) and
+the *verbatim* error from the last attempt, because a compile traceback is the
+highest-signal feedback the loop gets.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import urllib.error
+import urllib.request
+from typing import Protocol, Sequence
+
+from .types import Budget, Task, Trial
+
+MAX_BASELINE_CHARS = 6000
+MAX_FEEDBACK_TRIALS = 3
+
+HARDWARE = """\
+Target GPU: NVIDIA Tesla T4 (sm_75, Turing). Hard constraints:
+- fp16 tensor cores only. No bfloat16, no FP8, no FP4.
+- No TMA, no cp.async, no warp specialization, no cluster launch.
+- 16 GB VRAM per card, 40 KB shared memory per SM block is the practical ceiling.
+- Keep the kernel memory-bound where possible; avoid extra global round-trips."""
+
+RULES = """\
+Rules:
+- Emit one fenced ```python block and nothing else.
+- Keep the entry-point function name and signature exactly as in the baseline.
+- Import only torch and triton.
+- The kernel must be correct for every shape listed, including the odd ones.
+- Do not special-case a shape with a Python branch unless the branch is exact.
+- Prefer changes with a clear mechanism (vector width, block size, num_warps,
+  avoiding a second pass, fusing the epilogue). No speculative rewrites."""
+
+
+def build_prompt(task: Task, history: Sequence[Trial], budget: Budget) -> str:
+    shapes = "\n".join(
+        f"  - shape={tuple(c.shape)} dtype={c.dtype} atol={c.atol} rtol={c.rtol}"
+        for c in task.cases
+    )
+    parts = [
+        f"You are optimising a Triton kernel: {task.title}.",
+        HARDWARE,
+        f"Entry point: `{task.entry}`",
+        "Shapes that must all be correct:",
+        shapes,
+        "Current kernel:",
+        f"```python\n{task.baseline_src[:MAX_BASELINE_CHARS]}\n```",
+    ]
+
+    if history:
+        parts.append("Attempts so far (most recent last):")
+        for t in list(history)[-MAX_FEEDBACK_TRIALS:]:
+            verdict = "ACCEPTED" if t.ok else t.error_kind.upper()
+            detail = t.error.strip().splitlines()[0][:300] if t.error else ""
+            parts.append(
+                f"  - candidate {t.candidate}, gen {t.generation}: {verdict}"
+                f" speedup={t.speedup:.3f} correct={t.shapes_passed}/{t.shapes_total}"
+                + (f" :: {detail}" if detail else "")
+            )
+        best = max((t for t in history if t.ok), key=lambda t: t.speedup, default=None)
+        if best is not None:
+            parts.append(
+                f"Best accepted kernel so far ({best.speedup:.3f}x). Build on it:"
+            )
+            parts.append(f"```python\n{best.src[:MAX_BASELINE_CHARS]}\n```")
+
+    parts.append(
+        f"Produce a kernel that is correct on every shape and at least "
+        f"{budget.min_speedup:.2f}x faster than the current one."
+    )
+    parts.append(RULES)
+    return "\n\n".join(parts)
+
+
+_CODE_BLOCK = re.compile(r"```(?:python|py)?\s*\n(.*?)```", re.S)
+
+
+def extract_code(text: str) -> str | None:
+    blocks = _CODE_BLOCK.findall(text)
+    if blocks:
+        code = max(blocks, key=len)
+    else:
+        code = text
+    if "import triton" not in code and "triton.jit" not in code:
+        return None
+    return code.strip() + "\n"
+
+
+class Proposer(Protocol):
+    name: str
+
+    def propose(self, task: Task, history: Sequence[Trial], k: int, budget: Budget) -> list[str]: ...
+
+
+class ScriptedProposer:
+    """Returns pre-written sources in order. Used by tests and `--dry-run`."""
+
+    name = "scripted"
+
+    def __init__(self, script: dict[str, list[str]]) -> None:
+        self._script = {k: list(v) for k, v in script.items()}
+
+    def propose(self, task: Task, history: Sequence[Trial], k: int, budget: Budget) -> list[str]:
+        queue = self._script.get(task.id, [])
+        out = []
+        while queue and len(out) < k:
+            out.append(queue.pop(0))
+        return out
+
+
+class LLMProposer:
+    """Any OpenAI-compatible /chat/completions endpoint."""
+
+    name = "llm"
+
+    def __init__(
+        self,
+        base_url: str = "http://localhost:8000/v1",
+        model: str = "Qwen/Qwen2.5-Coder-7B-Instruct",
+        api_key: str = "none",
+        temperature: float = 0.8,
+        max_tokens: int = 1800,
+        timeout: int = 180,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.api_key = api_key
+        self.temperature = temperature
+        self.max_tokens = max_tokens
+        self.timeout = timeout
+
+    def _one(self, prompt: str, seed: int) -> str | None:
+        body = json.dumps(
+            {
+                "model": self.model,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": self.temperature,
+                "top_p": 0.95,
+                "max_tokens": self.max_tokens,
+                "seed": seed,
+            }
+        ).encode()
+        req = urllib.request.Request(
+            f"{self.base_url}/chat/completions",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                payload = json.loads(resp.read())
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+            return None
+        try:
+            text = payload["choices"][0]["message"]["content"]
+        except (KeyError, IndexError):
+            return None
+        return extract_code(text)
+
+    def propose(self, task: Task, history: Sequence[Trial], k: int, budget: Budget) -> list[str]:
+        prompt = build_prompt(task, history, budget)
+        out = []
+        for i in range(k):
+            code = self._one(prompt, seed=budget.seed + i)
+            if code:
+                out.append(code)
+        return out
+
+
+class TransformersProposer:
+    """A local model through transformers. No API key, no server.
+
+    Sized for one Kaggle T4: 4-bit if bitsandbytes is importable, else fp16.
+    """
+
+    name = "transformers"
+
+    def __init__(
+        self,
+        model_id: str = "Qwen/Qwen2.5-Coder-7B-Instruct",
+        temperature: float = 0.8,
+        max_new_tokens: int = 1600,
+    ) -> None:
+        import torch
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        self.temperature = temperature
+        self.max_new_tokens = max_new_tokens
+        self.tok = AutoTokenizer.from_pretrained(model_id)
+        kwargs: dict = {"device_map": "auto"}
+        try:
+            from transformers import BitsAndBytesConfig
+
+            kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
+        except Exception:  # noqa: BLE001
+            kwargs["torch_dtype"] = torch.float16
+        self.model = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)
+
+    def propose(self, task: Task, history: Sequence[Trial], k: int, budget: Budget) -> list[str]:
+        import torch
+
+        prompt = build_prompt(task, history, budget)
+        messages = [{"role": "user", "content": prompt}]
+        text = self.tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        ids = self.tok(text, return_tensors="pt").to(self.model.device)
+        out: list[str] = []
+        for _ in range(k):
+            with torch.no_grad():
+                gen = self.model.generate(
+                    **ids,
+                    do_sample=True,
+                    temperature=self.temperature,
+                    top_p=0.95,
+                    max_new_tokens=self.max_new_tokens,
+                    pad_token_id=self.tok.eos_token_id,
+                )
+            reply = self.tok.decode(gen[0][ids["input_ids"].shape[1] :], skip_special_tokens=True)
+            code = extract_code(reply)
+            if code:
+                out.append(code)
+        return out

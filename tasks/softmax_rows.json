@@ -1,0 +1,12 @@
+{
+  "id": "softmax_rows",
+  "title": "Row-wise softmax (one row per program)",
+  "entry": "softmax_rows",
+  "baseline": "kernels/softmax_rows.py",
+  "upstream": "vLLM / SGLang attention softmax",
+  "cases": [
+    { "shape": [128, 1024], "dtype": "float16", "atol": 0.01, "rtol": 0.01 },
+    { "shape": [16, 32768], "dtype": "float16", "atol": 0.01, "rtol": 0.01 },
+    { "shape": [1024, 127], "dtype": "float16", "atol": 0.01, "rtol": 0.01 }
+  ]
+}
