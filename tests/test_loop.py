@@ -91,6 +91,47 @@ class TestLoop(unittest.TestCase):
             resumed = make_run(out, resume=True)
             self.assertIsNotNone(resumed.archive.best("demo"))
 
+    def test_on_trial_hook_fires_and_cannot_kill_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            seen = []
+
+            def hook(trial):
+                seen.append(trial)
+                raise RuntimeError("push failed")
+
+            summary = run(
+                [TASK],
+                FakeExecutor(),
+                ScriptedProposer(SCRIPT),
+                Budget(max_generations=2, candidates_per_generation=2, bench_rounds=2),
+                Path(d),
+                verbose=False,
+                on_trial=hook,
+            )
+            self.assertEqual(len(seen), 4)
+            self.assertEqual(len(summary.trials), 4)
+
+    def test_wall_clock_box_stops_cleanly(self):
+        # A box so small the deadline has already passed: no trials, no crash,
+        # and the summary says so instead of pretending the run finished.
+        with tempfile.TemporaryDirectory() as d:
+            budget = Budget(
+                max_generations=2,
+                candidates_per_generation=2,
+                bench_rounds=2,
+                max_minutes=1e-9,
+            )
+            summary = run(
+                [TASK],
+                FakeExecutor(),
+                ScriptedProposer(SCRIPT),
+                budget,
+                Path(d),
+                verbose=False,
+            )
+            self.assertTrue(summary.stopped_early)
+            self.assertEqual(summary.trials, [])
+
 
 if __name__ == "__main__":
     unittest.main()

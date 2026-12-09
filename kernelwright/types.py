@@ -97,3 +97,7 @@ class Budget:
     min_speedup: float = 1.05
     require_ci: bool = True
     seed: int = 0
+    # Wall-clock box. A Kaggle session dies at 12 h with no warning, so the loop
+    # stops starting new trials well before that and still writes a report.
+    # 0 means unlimited.
+    max_minutes: float = 0.0

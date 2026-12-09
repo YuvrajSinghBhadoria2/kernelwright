@@ -193,6 +193,7 @@ class TransformersProposer:
         model_id: str = "Qwen/Qwen2.5-Coder-7B-Instruct",
         temperature: float = 0.8,
         max_new_tokens: int = 1600,
+        device: str | None = None,
     ) -> None:
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -200,11 +201,20 @@ class TransformersProposer:
         self.temperature = temperature
         self.max_new_tokens = max_new_tokens
         self.tok = AutoTokenizer.from_pretrained(model_id)
-        kwargs: dict = {"device_map": "auto"}
+        # A single 7B sequence gains nothing from two T4s: sharding only adds
+        # cross-device copies per token. Pin to one card when told to.
+        kwargs: dict = {"device_map": {"": device} if device else "auto"}
         try:
             from transformers import BitsAndBytesConfig
 
-            kwargs["quantization_config"] = BitsAndBytesConfig(load_in_4bit=True)
+            # A T4 is SM 7.5: fp16 only, so the compute dtype is explicit. bf16
+            # here either fails the kernel or is silently emulated and slow.
+            kwargs["quantization_config"] = BitsAndBytesConfig(
+                load_in_4bit=True,
+                bnb_4bit_quant_type="nf4",
+                bnb_4bit_compute_dtype=torch.float16,
+                bnb_4bit_use_double_quant=True,
+            )
         except Exception:  # noqa: BLE001
             kwargs["torch_dtype"] = torch.float16
         self.model = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)

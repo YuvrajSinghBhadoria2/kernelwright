@@ -1,0 +1,271 @@
+"""Generate kaggle/kernelwright_t4.ipynb.
+
+The notebook is a build artifact: edit this file, not the JSON. That keeps the
+notebook reviewable in a diff and stops it from drifting away from the CLI it
+drives.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+HERE = Path(__file__).parent
+
+MD = "markdown"
+CODE = "code"
+
+
+def cell(kind: str, src: str) -> dict:
+    return {
+        "cell_type": kind,
+        "metadata": {},
+        "source": src.strip("\n").splitlines(keepends=True),
+        **({"outputs": [], "execution_count": None} if kind == CODE else {}),
+    }
+
+
+CELLS = [
+    cell(
+        MD,
+        """
+# kernelwright on a free T4
+
+Evolutionary Triton kernel search, gated by a bootstrap CI on interleaved A/B
+timings.
+
+**Settings before you run (in the right-hand panel):**
+
+| setting | value |
+|---|---|
+| Accelerator | `GPU T4 x2` |
+| Internet | `On` |
+| Persistence | `Files` (needs no input dataset) |
+| Secrets | optional `GH_TOKEN` (a GitHub token with `repo` scope) |
+
+Then use **Save & Run All (Commit)**, not a live session: a commit keeps
+running with the browser closed, and the free tier only bills while it does.
+
+Everything durable is written to `checkpoints/kaggle-t4/` inside the clone and
+pushed to GitHub every 15 minutes, so a session that is killed at hour 12 loses
+at most 15 minutes of work. The next session re-clones, finds the checkpoint and
+`--resume` picks up where it stopped.
+""",
+    ),
+    cell(
+        CODE,
+        """
+import os, subprocess, sys, time, pathlib
+
+REPO = "https://github.com/YuvrajSinghBhadoria2/kernelwright.git"
+ROOT = pathlib.Path("/kaggle/working/kernelwright")
+
+# Start with GENERATIONS = 1 (~15 min) to prove the plumbing, then scale up.
+TASK_IDS: list[str] = []          # [] = every task
+GENERATIONS = 6
+CANDIDATES = 2
+ROUNDS = 5
+MIN_SPEEDUP = 1.05
+MAX_MINUTES = 480                 # stop starting trials well inside the 12 h cap
+MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
+
+
+def sh(*cmd, **kw):
+    print("$", " ".join(map(str, cmd)), flush=True)
+    return subprocess.run(cmd, check=True, text=True, **kw)
+
+
+if (ROOT / ".git").exists():
+    # A previous session may have committed a checkpoint it could not push;
+    # a refused fast-forward must not kill the run, resume handles it.
+    r = subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"],
+                       text=True, capture_output=True)
+    print("pull rc:", r.returncode, r.stdout.strip()[-200:], r.stderr.strip()[-200:])
+else:
+    sh("git", "clone", "--depth", "80", REPO, str(ROOT))
+print("head:", subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--oneline"],
+                              capture_output=True, text=True).stdout.strip())
+""",
+    ),
+    cell(
+        CODE,
+        """
+# torch and triton ship with the Kaggle image; the proposer needs the rest.
+sh(sys.executable, "-m", "pip", "install", "-q", "-U", "transformers", "accelerate", "bitsandbytes")
+
+import torch
+import triton
+
+print("torch", torch.__version__, "· triton", triton.__version__)
+for i in range(torch.cuda.device_count()):
+    p = torch.cuda.get_device_properties(i)
+    print(f"cuda:{i}", p.name, f"{p.total_memory / 2**30:.1f} GiB",
+          f"sm_{p.major}{p.minor}", "cores", p.multi_processor_count)
+assert torch.cuda.is_available(), "no GPU: set Accelerator = GPU T4 x2"
+""",
+    ),
+    cell(
+        MD,
+        """
+## 1. Smoke the baselines first
+
+A candidate can only be judged against a baseline that compiles, is numerically
+correct on every shape, and times stably. This is 30 seconds of checks that
+decide whether the next four hours mean anything.
+""",
+    ),
+    cell(
+        CODE,
+        """
+sys.path.insert(0, str(ROOT))
+
+from kernelwright import smoke
+from kernelwright.executor import TritonExecutor
+from kernelwright.tasks import load_tasks
+from kernelwright.types import Budget
+
+tasks = load_tasks(ROOT / "tasks", TASK_IDS or None)
+rows = smoke.run(TritonExecutor(), tasks, Budget())
+print(smoke.to_markdown(rows))
+
+usable = [t for t in tasks if any(r.task_id == t.id and r.ok for r in rows)]
+print(f"\\n{len(usable)}/{len(tasks)} usable: {[t.id for t in usable]}")
+if not usable:
+    raise SystemExit("no usable baseline; fix tasks/ before spending GPU hours")
+""",
+    ),
+    cell(
+        MD,
+        """
+## 2. Run the loop
+
+The model is pinned to one card: a single 7B sequence gains nothing from two T4s.
+The autopush hook commits the checkpoint every 15 minutes and never lets a failed
+push kill the run.
+""",
+    ),
+    cell(
+        CODE,
+        """
+import base64, json
+
+from kernelwright import loop, report
+from kernelwright.proposer import TransformersProposer
+
+OUT = ROOT / "checkpoints" / "kaggle-t4"
+OUT.mkdir(parents=True, exist_ok=True)
+
+token = None
+try:
+    from kaggle_secrets import UserSecretClient
+    token = UserSecretClient().get_secret("GH_TOKEN") or None
+except Exception as exc:  # noqa: BLE001
+    print("no GH_TOKEN secret; checkpoints stay in /kaggle/working only:", type(exc).__name__)
+print("autopush:", "on" if token else "off")
+
+
+def git(*args, capture=True):
+    return subprocess.run(["git", "-C", str(ROOT), *args],
+                          capture_output=capture, text=True)
+
+
+if token:
+    git("config", "user.name", "kernelwright notebook")
+    git("config", "user.email", "yuvrajsinghbhado2030@gmail.com")
+
+
+def push(message: str):
+    \"\"\"Commit + push without ever writing the token to disk.\"\"\"
+    if not token:
+        return
+    git("add", "checkpoints")
+    if git("diff", "--cached", "--quiet").returncode == 0:
+        return
+    git("commit", "-q", "-m", message)
+    header = "http.extraheader=AUTHORIZATION: basic " + base64.b64encode(
+        f"x-access-token:{token}".encode()
+    ).decode()
+    r = git("-c", header, "push", "-q", "origin", "HEAD:main")
+    print(f"[push] {message!r} -> rc={r.returncode}", flush=True)
+
+
+last_push = [0.0]
+summary_holder: list = []   # every trial, so the push message can say how many
+
+
+def autopush(trial):
+    summary_holder.append(trial)
+    if not token or time.time() - last_push[0] < 900:
+        return
+    last_push[0] = time.time()
+    push(
+        f"checkpoint: {len(summary_holder)} trials, "
+        f"last {trial.task_id} g{trial.generation}c{trial.candidate}"
+    )
+
+
+# filled above by the hook
+device = "cuda:0" if torch.cuda.device_count() > 1 else None
+proposer = TransformersProposer(model_id=MODEL, device=device)
+
+budget = Budget(
+    max_generations=GENERATIONS,
+    candidates_per_generation=CANDIDATES,
+    bench_rounds=ROUNDS,
+    min_speedup=MIN_SPEEDUP,
+    max_minutes=MAX_MINUTES,
+)
+
+summary = loop.run(
+    usable,
+    TritonExecutor(),
+    proposer,
+    budget,
+    OUT,
+    resume=True,
+    on_trial=autopush,
+)
+path = report.write(summary, OUT)
+push("checkpoint: end of session")
+print(path.read_text()[:4000])
+""",
+    ),
+    cell(
+        MD,
+        """
+## 3. Read the result
+
+`checkpoints/kaggle-t4/REPORT.md` is the artifact: per-task best speedup with
+its 95% CI, how many candidates were rejected and why, and the full source of
+every accepted kernel. `trials.jsonl` has one line per trial and is what
+`--resume` reads.
+
+If a task produced nothing, that is the result. The rejection reason is in the
+table — `mismatch: 4/4` means the model never got the shapes right;
+`slow` means it was correct but not faster than the baseline once the CI is
+accounted for.
+""",
+    ),
+]
+
+NOTEBOOK = {
+    "cells": CELLS,
+    "metadata": {
+        "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+        "language_info": {"name": "python", "version": "3.11"},
+        "kaggle": {
+            "accelerator": "gpu",
+            "isInternetEnabled": True,
+            "isGpuEnabled": True,
+            "language": "python",
+            "sourceType": "notebook",
+        },
+    },
+    "nbformat": 4,
+    "nbformat_minor": 5,
+}
+
+if __name__ == "__main__":
+    out = HERE / "kernelwright_t4.ipynb"
+    out.write_text(json.dumps(NOTEBOOK, indent=1, ensure_ascii=False) + "\n")
+    print(f"wrote {out} ({len(CELLS)} cells)")

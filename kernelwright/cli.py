@@ -1,4 +1,4 @@
-"""CLI: `python -m kernelwright.cli run ...`"""
+"""CLI: `python -m kernelwright.cli {smoke,run} ...`"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import report
+from . import report, smoke
 from .executor import FakeExecutor, TritonExecutor
 from .loop import run
 from .proposer import LLMProposer, ScriptedProposer, TransformersProposer
@@ -45,28 +45,70 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--proposer", choices=["scripted", "llm", "transformers"], default="scripted")
     r.add_argument("--base-url", default="http://localhost:8000/v1")
     r.add_argument("--model", default="Qwen/Qwen2.5-Coder-7B-Instruct")
+    r.add_argument("--device", default=None, help="pin a local model to one GPU, e.g. cuda:0")
     r.add_argument("--generations", type=int, default=3)
     r.add_argument("--candidates", type=int, default=4)
     r.add_argument("--rounds", type=int, default=5)
     r.add_argument("--min-speedup", type=float, default=1.05)
+    r.add_argument(
+        "--max-minutes",
+        type=float,
+        default=0.0,
+        help="stop starting new trials after this many minutes (0 = unlimited)",
+    )
     r.add_argument("--no-ci", action="store_true", help="gate on the median instead of the CI lower bound")
     r.add_argument("--seed", type=int, default=0)
+
+    s = sub.add_parser("smoke", help="check the baseline kernels before a real run")
+    s.add_argument("--tasks", type=Path, default=Path("tasks"))
+    s.add_argument("--only", nargs="*", default=None, help="task ids to check")
+    s.add_argument("--dry-run", action="store_true", help="use the CPU fake executor")
+    s.add_argument("--rounds", type=int, default=5)
+    s.add_argument("--strict", action="store_true", help="exit non-zero if any task fails")
     return p
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    if args.cmd != "run":
-        return 2
-
-    budget = Budget(
+def _budget_from(args: argparse.Namespace) -> Budget:
+    return Budget(
         max_generations=args.generations,
         candidates_per_generation=args.candidates,
         bench_rounds=args.rounds,
         min_speedup=args.min_speedup,
         require_ci=not args.no_ci,
         seed=args.seed,
+        max_minutes=args.max_minutes,
     )
+
+
+def _cmd_smoke(args: argparse.Namespace) -> int:
+    tasks = load_tasks(args.tasks, args.only)
+    if not tasks:
+        print(f"no tasks found in {args.tasks}", file=sys.stderr)
+        return 1
+    executor = FakeExecutor() if args.dry_run else TritonExecutor()
+    budget = Budget(bench_rounds=args.rounds)
+    rows = smoke.run(executor, tasks, budget)
+    print(smoke.to_markdown(rows))
+    bad = [r for r in rows if not r.ok]
+    if bad:
+        print(
+            f"\n{len(bad)}/{len(rows)} baseline(s) unusable; "
+            f"run only the rest with --only {' '.join(t.id for t in tasks if any(r.task_id == t.id and r.ok for r in rows))}",
+            file=sys.stderr,
+        )
+        return 1 if args.strict else 0
+    print(f"\nall {len(rows)} baselines compile, are correct and time stably")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.cmd == "smoke":
+        return _cmd_smoke(args)
+    if args.cmd != "run":
+        return 2
+
+    budget = _budget_from(args)
     tasks = load_tasks(args.tasks, args.only)
     if not tasks:
         print(f"no tasks found in {args.tasks}", file=sys.stderr)
@@ -78,7 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         executor = TritonExecutor()
         if args.proposer == "transformers":
-            proposer = TransformersProposer(model_id=args.model)
+            proposer = TransformersProposer(model_id=args.model, device=args.device)
         elif args.proposer == "llm":
             proposer = LLMProposer(base_url=args.base_url, model=args.model)
         else:

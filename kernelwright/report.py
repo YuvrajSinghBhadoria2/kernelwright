@@ -31,6 +31,11 @@ def write(summary: RunSummary, out_dir: Path) -> Path:
         f"- wall clock: {summary.seconds / 60:.1f} min  ·  "
         f"trials: {len(summary.trials)}  ·  accepted: {len(accepted)}\n"
     )
+    if summary.stopped_early:
+        lines.append(
+            f"- **stopped early**: hit the {summary.budget.max_minutes:g} min wall-clock "
+            f"box, so some generations were never proposed\n"
+        )
 
     lines.append("\n## Per task\n")
     lines.append("| task | best speedup | 95% CI | correct | gen | status |")
@@ -69,6 +74,7 @@ def write(summary: RunSummary, out_dir: Path) -> Path:
                 "executor": summary.executor_name,
                 "proposer": summary.proposer_name,
                 "seconds": round(summary.seconds, 1),
+                "stopped_early": summary.stopped_early,
                 "budget": summary.budget.__dict__,
                 "accepted": len(accepted),
                 "rejected_by_kind": dict(by_kind),

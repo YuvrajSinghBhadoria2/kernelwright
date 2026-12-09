@@ -11,7 +11,7 @@ import json
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Callable, Sequence
 
 from .archive import Archive
 from .executor import CompileError, Executor
@@ -29,6 +29,7 @@ class RunSummary:
     seconds: float
     executor_name: str
     proposer_name: str
+    stopped_early: bool = False
 
 
 def _key(trial: Trial) -> str:
@@ -75,6 +76,7 @@ def run(
     out_dir: Path,
     resume: bool = False,
     verbose: bool = True,
+    on_trial: Callable[[Trial], None] | None = None,
 ) -> RunSummary:
     out_dir.mkdir(parents=True, exist_ok=True)
     log_path = out_dir / "trials.jsonl"
@@ -90,7 +92,11 @@ def run(
             archive.add(t)
 
     started = time.time()
+    deadline = started + budget.max_minutes * 60 if budget.max_minutes > 0 else float("inf")
+    stopped_early = False
     for task in tasks:
+        if stopped_early:
+            break
         try:
             baseline = executor.compile(task.baseline_src, task.entry)
         except CompileError as exc:
@@ -101,6 +107,9 @@ def run(
         history: list[Trial] = [t for t in all_trials if t.task_id == task.id]
 
         for generation in range(budget.max_generations):
+            if time.time() >= deadline:
+                stopped_early = True
+                break
             sources = proposer.propose(task, history, budget.candidates_per_generation, budget)
             if not sources:
                 if verbose:
@@ -108,6 +117,9 @@ def run(
                 break
 
             for index, src in enumerate(sources):
+                if time.time() >= deadline:
+                    stopped_early = True
+                    break
                 trial = Trial(
                     task_id=task.id,
                     generation=generation,
@@ -127,6 +139,13 @@ def run(
                 with log_path.open("a") as fh:
                     fh.write(json.dumps(trial.to_dict()) + "\n")
 
+                if on_trial is not None:
+                    try:
+                        on_trial(trial)
+                    except Exception as exc:  # noqa: BLE001
+                        if verbose:
+                            print(f"[warn] on_trial hook failed: {type(exc).__name__}: {exc}")
+
                 if verbose:
                     verdict = "ACCEPT" if trial.ok else trial.error_kind
                     print(
@@ -136,6 +155,12 @@ def run(
                         f"correct={trial.shapes_passed}/{trial.shapes_total}"
                     )
 
+            if stopped_early:
+                break
+
+    if stopped_early and verbose:
+        print(f"[stop] wall-clock box of {budget.max_minutes:g} min reached")
+
     return RunSummary(
         trials=all_trials,
         archive=archive,
@@ -144,4 +169,5 @@ def run(
         seconds=time.time() - started,
         executor_name=getattr(executor, "name", "unknown"),
         proposer_name=getattr(proposer, "name", "unknown"),
+        stopped_early=stopped_early,
     )

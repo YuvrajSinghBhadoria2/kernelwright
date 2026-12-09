@@ -38,8 +38,40 @@ tasks/*.json ──> proposer ──> candidate source
 ## Run
 
 ```bash
+# CPU end-to-end, no GPU, exercises every gate (compile / mismatch / slow / accept)
 python -m kernelwright.cli run --tasks tasks --out runs/dev --dry-run
+
+# are the baselines worth optimising at all? 30 seconds, run this first
+python -m kernelwright.cli smoke --tasks tasks
 ```
+
+On a GPU:
+
+```bash
+python -m kernelwright.cli run --tasks tasks --out checkpoints/kaggle-t4 \
+  --proposer transformers --model Qwen/Qwen2.5-Coder-7B-Instruct \
+  --device cuda:0 --generations 6 --candidates 2 --max-minutes 480 --resume
+```
+
+`--max-minutes` stops starting new trials well before a host kills the session,
+so the report is always written. `--resume` replays `trials.jsonl` and skips
+everything that already has a verdict.
+
+## Free GPU
+
+`kaggle/` holds a notebook and a runbook for running the whole loop on Kaggle's
+free `GPU T4 x2` tier: no rental, no API key, checkpoints pushed to this repo
+every 15 minutes so a 12-hour cap costs at most 15 minutes. See
+[`kaggle/README.md`](kaggle/README.md).
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -t .
+```
+
+Pure Python: 33 tests, no torch, no GPU. The GPU path is exercised by
+`smoke` on the host.
 
 ## License
 
