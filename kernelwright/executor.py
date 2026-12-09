@@ -7,11 +7,15 @@ same code runs unchanged on Kaggle's T4s with :class:`TritonExecutor`.
 
 from __future__ import annotations
 
+import importlib.util
+import sys
+import tempfile
 import traceback
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
-from .types import Case, Task
+from .types import Case, Task, sha
 
 
 class CompileError(RuntimeError):
@@ -99,16 +103,51 @@ class FakeExecutor:
 # ---------------------------------------------------------------------------
 
 
+def import_source(src: str, entry: str, directory: Path | None = None) -> Any:
+    """Import `src` from a real .py file and return the attribute `entry`.
+
+    Triton's ``@jit`` reads the decorator's source back off disk, so a candidate
+    exec'd from a string raises
+    ``ValueError: @jit functions should be defined in a Python file``. Writing it
+    out also gives tracebacks real file names and line numbers, which is exactly
+    the feedback the next prompt needs.
+    """
+    directory = directory or (Path(tempfile.gettempdir()) / "kernelwright-candidates")
+    directory.mkdir(parents=True, exist_ok=True)
+    key = sha(src)
+    path = directory / f"cand_{key}.py"
+    if not path.exists():
+        path.write_text(src)
+
+    name = f"kernelwright_cand_{key}"
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"cannot import {path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    except Exception as exc:  # noqa: BLE001 - report, never crash the loop
+        sys.modules.pop(name, None)
+        raise CompileError(f"{type(exc).__name__}: {exc}") from exc
+
+    fn = getattr(module, entry, None)
+    if fn is None:
+        raise CompileError(f"entry point {entry!r} not defined in {path.name}")
+    return fn
+
+
 class TritonExecutor:
     """Runs candidate kernels on the local CUDA device."""
 
     name = "triton"
 
-    def __init__(self, device: str = "cuda") -> None:
+    def __init__(self, device: str = "cuda", workdir: Path | None = None) -> None:
         import torch  # noqa: F401  (fail fast if torch is missing)
         import triton  # noqa: F401
 
         self.device = device
+        self.workdir = workdir
         self._refs: dict[str, Any] = {}
 
     def _torch(self):
@@ -117,15 +156,7 @@ class TritonExecutor:
         return torch
 
     def compile(self, src: str, entry: str) -> Compiled:
-        namespace: dict[str, Any] = {"__name__": "kernelwright.candidate"}
-        try:
-            exec(compile(src, "<candidate>", "exec"), namespace)  # noqa: S102
-        except Exception as exc:  # noqa: BLE001 - report, never crash the loop
-            raise CompileError(f"{type(exc).__name__}: {exc}") from exc
-        fn = namespace.get(entry)
-        if fn is None:
-            raise CompileError(f"entry point {entry!r} not defined")
-        return Compiled(src=src, fn=fn)
+        return Compiled(src=src, fn=import_source(src, entry, self.workdir))
 
     def _inputs(self, task: Task, case: Case):
         from . import references

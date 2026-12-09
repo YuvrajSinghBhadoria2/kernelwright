@@ -111,6 +111,17 @@ class TestLoop(unittest.TestCase):
             self.assertEqual(len(seen), 4)
             self.assertEqual(len(summary.trials), 4)
 
+    def test_resume_restores_real_sources(self):
+        # A resumed trial must carry its source back, or the archive keys every
+        # entry on the empty string and the report prints an empty code block.
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            make_run(out)
+            resumed = make_run(out, resume=True)
+            best = resumed.archive.best("demo")
+            self.assertIsNotNone(best)
+            self.assertIn("SPEED=1.31", best.src)
+
     def test_wall_clock_box_stops_cleanly(self):
         # A box so small the deadline has already passed: no trials, no crash,
         # and the summary says so instead of pretending the run finished.

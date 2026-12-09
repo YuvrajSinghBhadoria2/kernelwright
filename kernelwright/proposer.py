@@ -196,6 +196,7 @@ class TransformersProposer:
         device: str | None = None,
     ) -> None:
         import torch
+        import transformers
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.temperature = temperature
@@ -205,7 +206,10 @@ class TransformersProposer:
         # cross-device copies per token. Pin to one card when told to.
         kwargs: dict = {"device_map": {"": device} if device else "auto"}
         try:
-            from transformers import BitsAndBytesConfig
+            try:
+                from transformers import BitsAndBytesConfig
+            except ImportError:  # moved in some 5.x builds
+                from transformers.utils.quantization_config import BitsAndBytesConfig
 
             # A T4 is SM 7.5: fp16 only, so the compute dtype is explicit. bf16
             # here either fails the kernel or is silently emulated and slow.
@@ -216,7 +220,10 @@ class TransformersProposer:
                 bnb_4bit_use_double_quant=True,
             )
         except Exception:  # noqa: BLE001
-            kwargs["torch_dtype"] = torch.float16
+            # Fall back to a plain fp16 load. `dtype` replaced `torch_dtype` in
+            # transformers 5; leaving both out would load the config's bf16.
+            major = int(transformers.__version__.split(".")[0])
+            kwargs["dtype" if major >= 5 else "torch_dtype"] = torch.float16
         self.model = AutoModelForCausalLM.from_pretrained(model_id, **kwargs)
 
     def propose(self, task: Task, history: Sequence[Trial], k: int, budget: Budget) -> list[str]:

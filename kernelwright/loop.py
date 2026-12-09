@@ -36,7 +36,18 @@ def _key(trial: Trial) -> str:
     return f"{trial.task_id}:{trial.generation}:{trial.candidate}"
 
 
-def load_done(path: Path) -> tuple[set[str], list[Trial]]:
+def candidate_path(out_dir: Path, task_id: str, generation: int, candidate: int) -> Path:
+    """Where one candidate's source lives on disk.
+
+    The log keeps the verdicts; this keeps the code. Together they make a run
+    reproducible and let `--resume` rebuild the archive with real sources
+    instead of placeholder ones.
+    """
+    return out_dir / "candidates" / task_id / f"g{generation:03d}c{candidate:03d}.py"
+
+
+def load_done(out_dir: Path) -> tuple[set[str], list[Trial]]:
+    path = out_dir / "trials.jsonl"
     done: set[str] = set()
     trials: list[Trial] = []
     if not path.exists():
@@ -46,12 +57,14 @@ def load_done(path: Path) -> tuple[set[str], list[Trial]]:
             continue
         row = json.loads(line)
         done.add(f"{row['task_id']}:{row['generation']}:{row['candidate']}")
+        src_path = candidate_path(out_dir, row["task_id"], row["generation"], row["candidate"])
+        src = src_path.read_text() if src_path.exists() else ""
         trials.append(
             Trial(
                 task_id=row["task_id"],
                 generation=row["generation"],
                 candidate=row["candidate"],
-                src="",
+                src=src,
                 ok=row["ok"],
                 error_kind=row["error_kind"],
                 error=row.get("error", ""),
@@ -86,7 +99,7 @@ def run(
     archive = Archive()
 
     if resume:
-        done, previous = load_done(log_path)
+        done, previous = load_done(out_dir)
         all_trials.extend(previous)
         for t in previous:
             archive.add(t)
@@ -138,6 +151,10 @@ def run(
 
                 with log_path.open("a") as fh:
                     fh.write(json.dumps(trial.to_dict()) + "\n")
+
+                src_path = candidate_path(out_dir, task.id, generation, index)
+                src_path.parent.mkdir(parents=True, exist_ok=True)
+                src_path.write_text(src)
 
                 if on_trial is not None:
                     try:

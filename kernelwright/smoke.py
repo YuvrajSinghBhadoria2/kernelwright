@@ -49,7 +49,7 @@ def check(executor: Executor, task: Task, budget: Budget) -> SmokeRow:
         return row
     row.compiles = True
 
-    passed, first_error = _first_failure(executor, compiled, task, budget)
+    passed, first_error, _ = _first_failure(executor, compiled, task, budget)
     row.shapes_passed = passed
     if first_error:
         row.errors.append(f"correctness: {first_error}")

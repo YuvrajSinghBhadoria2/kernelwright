@@ -9,10 +9,13 @@ from .stats import decide, stable
 from .types import Budget, Task, Trial
 
 
-def _first_failure(executor: Executor, compiled: Any, task: Task, budget: Budget) -> tuple[int, str]:
-    """Return (shapes_passed, first error message)."""
+def _first_failure(
+    executor: Executor, compiled: Any, task: Task, budget: Budget
+) -> tuple[int, str, list[bool]]:
+    """Return (shapes_passed, first error message, per-shape oks)."""
     passed = 0
     first = ""
+    oks: list[bool] = []
     for case in task.cases:
         try:
             got = executor.outputs(compiled, task, case)
@@ -20,11 +23,12 @@ def _first_failure(executor: Executor, compiled: Any, task: Task, budget: Budget
             ok, msg = executor.close_enough(got, want, case)
         except Exception as exc:  # noqa: BLE001
             ok, msg = False, f"{type(exc).__name__}: {exc}"
+        oks.append(ok)
         if ok:
             passed += 1
         elif not first:
             first = msg
-    return passed, first
+    return passed, first, oks
 
 
 def _measure(
@@ -80,21 +84,12 @@ def run_trial(
         trial.error = f"{type(exc).__name__}: {exc}"
         return trial
 
-    passed, first_error = _first_failure(executor, compiled, task, budget)
+    passed, first_error, shapes_ok = _first_failure(executor, compiled, task, budget)
     trial.shapes_passed = passed
     if passed == 0:
         trial.error_kind = "mismatch"
         trial.error = first_error or "no case produced a comparable output"
         return trial
-
-    shapes_ok = []
-    for case in task.cases:
-        try:
-            got = executor.outputs(compiled, task, case)
-            want = executor.reference_outputs(task, case)
-            shapes_ok.append(executor.close_enough(got, want, case)[0])
-        except Exception:  # noqa: BLE001
-            shapes_ok.append(False)
 
     try:
         speedups, cand_ms, base_ms = _measure(

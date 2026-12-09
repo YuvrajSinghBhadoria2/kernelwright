@@ -4,6 +4,21 @@ Zero spend, no GPU rental, no API key. The proposer is Qwen2.5-Coder-7B in
 4-bit on one T4; the other card is left alone because a single sequence gains
 nothing from tensor parallelism.
 
+## What the image actually gives you
+
+Measured on the first run (version 3), not guessed:
+
+```
+torch 2.11.0+cu130 · triton 3.6.0
+transformers 5.20.2 · accelerate 1.15.0 · bitsandbytes 0.50.2
+cuda:0 Tesla T4 14.6 GiB sm_75 cores 40
+cuda:1 Tesla T4 14.6 GiB sm_75 cores 40
+```
+
+Note `transformers` is 5.x on the image, not 4.4x: the proposer keys off the
+major version for `dtype` vs `torch_dtype`. Note also that a "16 GB" T4 reports
+14.6 GiB, which is what `torch.cuda` will let you allocate.
+
 ## What the free tier actually gives you
 
 | limit | value |
@@ -100,10 +115,12 @@ correct and the CI could not separate it from the baseline.
 | symptom | cause | fix |
 |---|---|---|
 | `torch.cuda.is_available() == False` | accelerator not set | Settings → GPU T4 x2 |
+| `@jit functions should be defined in a Python file` | a candidate was exec'd from a string | fixed: `import_source()` writes it to `cand_<sha>.py` |
 | `pip install bitsandbytes` fails | image drift | it is optional; the proposer falls back to fp16 |
 | CUDA OOM while generating | 7B fp16 instead of 4-bit | restart the session; bnb must import first |
 | every candidate `mismatch` | model cannot write Triton from scratch | `GENERATIONS` up, `temperature` down, or move to a larger coder model |
 | every candidate `slow` | task is already optimal | normal; the gate is doing its job |
 | push `rc=128` | token missing or expired | everything still works, checkpoints stay local |
+| status `ERROR` within a minute, no log | worker never started | check the quota; `kaggle kernels output` will have no `run.log` |
 
 Two notebooks on one account share the 30 h quota. Run one at a time.

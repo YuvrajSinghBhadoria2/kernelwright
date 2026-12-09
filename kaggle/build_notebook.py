@@ -27,6 +27,38 @@ def cell(kind: str, src: str) -> dict:
 
 CELLS = [
     cell(
+        CODE,
+        """
+# Kaggle keeps the run log in a tab that disappears with the session, and the
+# CLI cannot read cell outputs back. Tee everything to a file in /kaggle/working
+# so a failure can still be downloaded afterwards with `kaggle kernels output`.
+import pathlib, sys, traceback
+
+_LOG = pathlib.Path("/kaggle/working/run.log")
+_LOG.parent.mkdir(parents=True, exist_ok=True)
+_fh = _LOG.open("a", buffering=1)
+
+
+class _Tee:
+    def __init__(self, *streams):
+        self.streams = streams
+
+    def write(self, s):
+        for st in self.streams:
+            st.write(s)
+        return len(s)
+
+    def flush(self):
+        for st in self.streams:
+            st.flush()
+
+
+sys.stdout = _Tee(sys.stdout, _fh)
+sys.stderr = _Tee(sys.stderr, _fh)
+print(f"log -> {_LOG}")
+""",
+    ),
+    cell(
         MD,
         """
 # kernelwright on a free T4

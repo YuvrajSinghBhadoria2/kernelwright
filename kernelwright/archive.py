@@ -34,9 +34,12 @@ class Archive:
         if trial.shapes_passed < 1 or trial.speedup <= 0:
             return False
         seen = self._seen.setdefault(trial.task_id, set())
-        if trial.src_sha in seen:
+        # Resumed trials can carry no source; key those by identity so two
+        # different rejections do not collapse into one archive entry.
+        key = trial.src_sha if trial.src else f"#{trial.generation}:{trial.candidate}"
+        if key in seen:
             return False
-        seen.add(trial.src_sha)
+        seen.add(key)
 
         current = self._by_task.setdefault(trial.task_id, [])
         if any(_dominates(other, trial) for other in current):

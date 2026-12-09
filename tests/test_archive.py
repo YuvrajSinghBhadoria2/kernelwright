@@ -4,11 +4,11 @@ from kernelwright.archive import Archive
 from kernelwright.types import Trial
 
 
-def trial(src, speedup, passed, total=4, ok=None):
+def trial(src, speedup, passed, total=4, ok=None, candidate=0):
     return Trial(
         task_id="t",
         generation=0,
-        candidate=0,
+        candidate=candidate,
         src=src,
         ok=(passed == total) if ok is None else ok,
         error_kind="ok" if (passed == total) else "mismatch",
@@ -38,6 +38,15 @@ class TestArchive(unittest.TestCase):
         self.assertTrue(a.add(trial("same", 1.2, 4)))
         self.assertFalse(a.add(trial("same", 1.2, 4)))
         self.assertEqual(len(a.frontier("t")), 1)
+
+    def test_sourceless_trials_are_kept_apart(self):
+        # Resumed trials can have no source; keying them on the empty string
+        # would collapse two different rejections into one archive entry.
+        a = Archive()
+        self.assertTrue(a.add(trial("", 1.6, 2, candidate=1)))
+        self.assertFalse(a.add(trial("", 1.6, 2, candidate=1)))  # same identity twice
+        self.assertTrue(a.add(trial("", 1.4, 3, candidate=2)))
+        self.assertEqual(len(a.frontier("t")), 2)
 
     def test_uncorrected_candidate_never_enters(self):
         a = Archive()
