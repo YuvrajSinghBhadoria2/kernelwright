@@ -107,6 +107,13 @@ MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
 # indices the old prompt already used.
 RUN = "r3"
 
+# Set this to a committed candidate's path to re-measure it and stop:
+#   AUDIT = "checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py"
+# Empty means run the search loop. The audit prints the per-shape table the
+# pooled 1.5x hides, which is the first thing a reviewer asks about.
+AUDIT = ""
+AUDIT_ROUNDS = 9
+
 
 def sh(*cmd, **kw):
     print("$", " ".join(map(str, cmd)), flush=True)
@@ -190,7 +197,41 @@ if not usable:
     cell(
         MD,
         """
-## 2. Run the loop
+## 2. Optionally re-measure a claimed win
+
+Leave `AUDIT = ""` to search. Set it to a committed candidate's path to check
+whether a number in a report is still true: same baseline, same gate, 9
+interleaved rounds, then the per-shape table. This is the cheap run — no model
+load, about a minute of quota — and it writes `AUDIT.md` next to the run.
+""",
+    ),
+    cell(
+        CODE,
+        """
+audited = False
+
+if AUDIT:
+    from kernelwright import audit as audit_mod
+
+    src = ROOT / AUDIT
+    task_id = src.parent.name
+    task = next(t for t in tasks if t.id == task_id)
+    abudget = Budget(bench_rounds=AUDIT_ROUNDS, min_speedup=MIN_SPEEDUP)
+    trial = audit_mod.audit(TritonExecutor(), task, src, abudget)
+    text = audit_mod.to_markdown(trial, task, abudget)
+    print(text)
+
+    run_dir = src.parents[2]
+    (run_dir / "AUDIT.md").write_text(text)
+    pathlib.Path("/kaggle/working/AUDIT.md").write_text(text)
+    print("wrote", run_dir / "AUDIT.md")
+    audited = True
+""",
+    ),
+    cell(
+        MD,
+        """
+## 3. Run the loop
 
 The model is pinned to one card: a single 7B sequence gains nothing from two T4s.
 The autopush hook commits the checkpoint every 15 minutes and never lets a failed
@@ -258,35 +299,39 @@ def autopush(trial):
 
 
 # filled above by the hook
-device = "cuda:0" if torch.cuda.device_count() > 1 else None
-proposer = TransformersProposer(model_id=MODEL, device=device)
+if audited:
+    print("AUDIT was set: baseline was checked and one candidate re-measured.")
+    print("Clear AUDIT to run the search loop.")
+else:
+    device = "cuda:0" if torch.cuda.device_count() > 1 else None
+    proposer = TransformersProposer(model_id=MODEL, device=device)
 
-budget = Budget(
-    max_generations=GENERATIONS,
-    candidates_per_generation=CANDIDATES,
-    bench_rounds=ROUNDS,
-    min_speedup=MIN_SPEEDUP,
-    max_minutes=MAX_MINUTES,
-)
+    budget = Budget(
+        max_generations=GENERATIONS,
+        candidates_per_generation=CANDIDATES,
+        bench_rounds=ROUNDS,
+        min_speedup=MIN_SPEEDUP,
+        max_minutes=MAX_MINUTES,
+    )
 
-summary = loop.run(
-    usable,
-    TritonExecutor(),
-    proposer,
-    budget,
-    OUT,
-    resume=True,
-    on_trial=autopush,
-)
-path = report.write(summary, OUT)
-push("checkpoint: end of session")
-print(path.read_text()[:4000])
+    summary = loop.run(
+        usable,
+        TritonExecutor(),
+        proposer,
+        budget,
+        OUT,
+        resume=True,
+        on_trial=autopush,
+    )
+    path = report.write(summary, OUT)
+    push("checkpoint: end of session")
+    print(path.read_text()[:4000])
 """,
     ),
     cell(
         MD,
         """
-## 3. Read the result
+## 4. Read the result
 
 `checkpoints/kaggle-t4/REPORT.md` is the artifact: per-task best speedup with
 its 95% CI, how many candidates were rejected and why, and the full source of

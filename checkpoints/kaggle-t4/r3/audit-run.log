@@ -1,0 +1,35 @@
+log -> /kaggle/working/run.log
+$ git clone --depth 80 https://github.com/YuvrajSinghBhadoria2/kernelwright.git /kaggle/working/kernelwright
+head: 3efea41 feat: per-shape measurement and an audit pass for a claimed win
+$ /usr/bin/python3 -m pip install -q -U bitsandbytes
+transformers 5.20.2 · accelerate 1.15.0
+bitsandbytes 0.50.2
+torch 2.11.0+cu130 · triton 3.6.0
+cuda:0 Tesla T4 14.6 GiB sm_75 cores 40
+cuda:1 Tesla T4 14.6 GiB sm_75 cores 40
+| task | compiles | correct | timing | ms | note |
+|---|---|---|---|---|---|
+| rmsnorm | yes | 4/4 | stable | 0.0187 |  |
+| silu_mul | yes | 3/3 | stable | 0.0324 |  |
+| softmax_rows | yes | 3/3 | stable | 0.0512 |  |
+
+3/3 usable: ['rmsnorm', 'silu_mul', 'softmax_rows']
+# audit: softmax_rows
+
+- verdict: **PASSED**
+- pooled speedup: 1.481x (95% CI 1.124–2.083) vs bar 1.05x
+- correct on 3/3 shapes
+
+| shape | baseline ms | speedup | 95% CI | rounds |
+|---|---|---|---|---|
+| (128, 1024) | 0.0076 | 1.103x | 1.079–1.118 | 9 |
+| (16, 32768) | 0.0512 | 2.083x | 2.083–2.089 | 9 |
+| (1024, 127) | 0.0151 | 1.481x | 1.478–1.508 | 9 |
+
+The pooled interval is the claim; the per-shape rows show what carries it.
+
+wrote /kaggle/working/kernelwright/checkpoints/kaggle-t4/r3/AUDIT.md
+no GH_TOKEN secret; checkpoints stay in /kaggle/working only: ImportError
+autopush: off
+AUDIT was set: baseline was checked and one candidate re-measured.
+Clear AUDIT to run the search loop.

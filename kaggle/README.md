@@ -71,16 +71,37 @@ kaggle kernels output yuvrajsinghbhadoria/kernelwright-t4 -p runs/kaggle
 
 Measured, not estimated: one trial is about **24 seconds** on a single T4 —
 roughly 15-20 s of generation (7B in 4-bit, ~600 output tokens) plus 4-6 s of
-gating (5 interleaved rounds x 2 arms x 125 ms per shape, plus compile). So the
-defaults — `GENERATIONS = 8`, `CANDIDATES = 3`, 3 tasks — are ~70 trials, about
-30–45 minutes, or 2% of the weekly quota. That is cheap enough to iterate on the
-prompt several times in one evening.
+gating (5 interleaved rounds x 2 arms x 125 ms per shape, plus compile). The
+defaults — `GENERATIONS = 8`, `CANDIDATES = 3`, 3 tasks — are 72 trials, which
+took **46 minutes** of a 30 h weekly quota (r3). That is cheap enough to iterate
+on the prompt several times in one evening.
 
 `MAX_MINUTES = 300` stops *starting* new trials at hour 5 and still writes the
-report, so the 12 h cap can never truncate the artifact.
+report, so the 12 h cap can never truncate the artifact. A real run has never
+approached it; 46 min is the observed figure.
 
 The first ever run should be `GENERATIONS = 1` (~3 min): clone, model load,
 Triton path and report, before you trust a longer one.
+
+Model load is the fixed cost: ~2 min per session for 7B in 4-bit, whether you
+run 3 trials or 72. Batch your experiments into one session.
+
+## Re-measuring a claim (`AUDIT`)
+
+Set `AUDIT` to a committed candidate's path and the notebook does one thing:
+checks the baselines, re-runs the gate on that candidate for 9 interleaved
+rounds, writes `AUDIT.md` next to the run, and skips the search.
+
+```python
+AUDIT = "checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py"
+AUDIT_ROUNDS = 9
+```
+
+That costs about a minute of quota — no proposer is loaded — and it is the
+honest way to answer "1.5x on which shape?". r3's answer is
+[`checkpoints/kaggle-t4/r3/AUDIT.md`](../checkpoints/kaggle-t4/r3/AUDIT.md):
+1.10x at 128x1024, 2.08x at 16x32768, 1.48x at 1024x127. Leave `AUDIT = ""` to
+search again.
 
 ## Resuming
 

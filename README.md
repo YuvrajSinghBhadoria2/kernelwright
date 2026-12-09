@@ -25,6 +25,21 @@ Proposer: Qwen2.5-Coder-7B-Instruct, 4-bit, one Tesla T4 (sm_75). Bar: 1.05x.
 | `silu_mul` — 1M, 11008, 14336 elements | 1.046x | 1.03 – 1.10 | rejected: lower bound 1.03 < 1.05 |
 | `rmsnorm` — 16x4096, 1x3072, 17x1000, 128x8192 | – | – | no candidate was correct on all four shapes |
 
+The pooled 1.54× is not uniform, and the report says so. Re-measuring the
+accepted source on its own (`kernelwright audit`, 9 rounds, committed as
+[`r3/AUDIT.md`](checkpoints/kaggle-t4/r3/AUDIT.md)) gives 1.48× pooled
+(CI 1.12–2.08) with this split:
+
+| shape | baseline | speedup | 95% CI |
+|---|---|---|---|
+| 16 × 32768 | 51.2 µs | **2.08x** | 2.08 – 2.09 |
+| 1024 × 127 | 15.1 µs | 1.48x | 1.48 – 1.51 |
+| 128 × 1024 | 7.6 µs | 1.10x | 1.08 – 1.12 |
+
+The win is the wide row, where a bigger block really does cut the number of
+chunked passes; on a 1024-wide row it is 10%. Any claim of "1.5× faster softmax"
+without that table would be the sort of thing this project exists to avoid.
+
 What that run actually showed, which is more interesting than the number:
 
 - **The model's stated reason was wrong; its diff was right.** All four accepted
@@ -60,6 +75,10 @@ tasks/*.json ──> proposer ──> candidate source
 - **Paired timing.** Rounds alternate candidate/baseline so a clock change hits
   both arms equally, and the verdict is taken over *all* shapes and rounds
   pooled, so a win on one shape cannot carry a loss on another.
+- **Pooled verdict, per-shape evidence.** The gate pools every shape and round,
+  so a win on the easy shape cannot carry the rest, and the report carries the
+  per-shape series so a reader can see what carries the pooled number. `audit`
+  re-measures a shipped candidate from its committed source.
 - **Pareto archive.** Keeps fast-but-partial candidates as parents without ever
   returning them as results. Passing the gate is tracked separately, because a
   faster rejected candidate can dominate an accepted one off the frontier.
@@ -91,6 +110,17 @@ python -m kernelwright.cli run --tasks tasks --out checkpoints/kaggle-t4/r4 \
 `--max-minutes` stops starting new trials well before a host kills the session,
 so the report is always written. `--resume` replays `trials.jsonl` and skips
 everything that already has a verdict.
+
+To check a claim rather than make one:
+
+```bash
+python -m kernelwright.cli audit --tasks tasks --task softmax_rows \
+  --src checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py --rounds 9
+```
+
+It re-compiles the committed source, runs the same gate against the same
+baseline, prints the per-shape table, and exits non-zero if the win no longer
+clears the bar.
 
 ## Free GPU
 
