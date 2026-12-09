@@ -10,8 +10,37 @@ clears the bar, so thermal drift on a shared GPU cannot manufacture a win.
 
 ## Status
 
-Work in progress. The loop runs end-to-end on CPU against a fake executor
-(`--dry-run`); the real executor targets Triton on a T4-class GPU.
+It runs end-to-end on a free Kaggle T4: 72 candidates, 8 generations, 3 kernels,
+46 minutes, $0. Results below are from
+[`checkpoints/kaggle-t4/r3`](checkpoints/kaggle-t4/r3/REPORT.md), which holds the
+log, every candidate's source and the verdict for each.
+
+## Results
+
+Proposer: Qwen2.5-Coder-7B-Instruct, 4-bit, one Tesla T4 (sm_75). Bar: 1.05x.
+
+| task | best | 95% CI | verdict |
+|---|---|---|---|
+| `softmax_rows` — 128x1024, 16x32768, 1024x127 | **1.54x** | 1.07 – 2.07 | accepted |
+| `silu_mul` — 1M, 11008, 14336 elements | 1.046x | 1.03 – 1.10 | rejected: lower bound 1.03 < 1.05 |
+| `rmsnorm` — 16x4096, 1x3072, 17x1000, 128x8192 | – | – | no candidate was correct on all four shapes |
+
+What that run actually showed, which is more interesting than the number:
+
+- **The model's stated reason was wrong; its diff was right.** All four accepted
+  kernels are the baseline plus `@triton.autotune` over `(BLOCK, num_warps)`.
+  Their `# WHY:` comments claim 1-D grids and vectorisation, which is not what
+  the code does. The gate never reads the comment: it measured the autotuned
+  kernel at 1.54x, and that claim survives while the prose does not.
+- **The gate rejected a real 4.6% win.** `silu_mul`'s best correct kernel is
+  genuinely faster at the median and still loses: its CI dips to 1.026. A
+  threshold check would have shipped it. This is the difference the project is
+  about.
+- **A 7B is not a kernel author.** 50 of 72 candidates were wrong on some shape,
+  15 were correct but not faster, 3 did not compile. Two earlier runs are kept
+  too — [`r1`](checkpoints/kaggle-t4/r1) (4 trials, 0 accepted) and
+  [`r2`](checkpoints/kaggle-t4/r2) (72 trials, 0 accepted, where 47 of the
+  failures turned out to be defects in the prompt, not the model).
 
 ## Design
 
@@ -27,14 +56,19 @@ tasks/*.json ──> proposer ──> candidate source
 
 - **Correctness first.** Every candidate is compared against a torch reference on
   several shapes, including odd ones. A fast kernel that is wrong on `rows=17` is
-  not a win.
+  not a win. Outputs and reference are computed on the *same* input tensors.
 - **Paired timing.** Rounds alternate candidate/baseline so a clock change hits
   both arms equally, and the verdict is taken over *all* shapes and rounds
   pooled, so a win on one shape cannot carry a loss on another.
 - **Pareto archive.** Keeps fast-but-partial candidates as parents without ever
-  returning them as results.
-- **Reproducible.** Every trial logs source hash, shapes, timings and the reason
-  it was rejected. `--resume` continues after a session dies.
+  returning them as results. Passing the gate is tracked separately, because a
+  faster rejected candidate can dominate an accepted one off the frontier.
+- **Reproducible.** Every trial logs its source hash, per-shape results, timings
+  and the reason it was rejected; every candidate's source is kept on disk.
+  `--resume` replays the log and skips what already has a verdict.
+- **Host-agnostic.** The loop never imports torch. It talks to an `Executor`
+  protocol, so the whole search is exercised on CPU against a fake executor and
+  runs unchanged on GPU against Triton.
 
 ## Run
 
@@ -49,9 +83,9 @@ python -m kernelwright.cli smoke --tasks tasks
 On a GPU:
 
 ```bash
-python -m kernelwright.cli run --tasks tasks --out checkpoints/kaggle-t4 \
+python -m kernelwright.cli run --tasks tasks --out checkpoints/kaggle-t4/r4 \
   --proposer transformers --model Qwen/Qwen2.5-Coder-7B-Instruct \
-  --device cuda:0 --generations 6 --candidates 2 --max-minutes 480 --resume
+  --device cuda:0 --generations 8 --candidates 3 --max-minutes 300 --resume
 ```
 
 `--max-minutes` stops starting new trials well before a host kills the session,
@@ -60,10 +94,9 @@ everything that already has a verdict.
 
 ## Free GPU
 
-`kaggle/` holds a notebook and a runbook for running the whole loop on Kaggle's
-free `GPU T4 x2` tier: no rental, no API key, checkpoints pushed to this repo
-every 15 minutes so a 12-hour cap costs at most 15 minutes. See
-[`kaggle/README.md`](kaggle/README.md).
+[`kaggle/`](kaggle/) holds a notebook and a runbook for running the whole loop on
+Kaggle's free `GPU T4 x2` tier — no rental, no API key, ~24 s per trial
+measured. See [`kaggle/README.md`](kaggle/README.md).
 
 ## Tests
 
@@ -71,8 +104,8 @@ every 15 minutes so a 12-hour cap costs at most 15 minutes. See
 python -m unittest discover -s tests -t .
 ```
 
-Pure Python: 33 tests, no torch, no GPU. The GPU path is exercised by
-`smoke` on the host.
+56 tests, pure Python: no torch, no GPU. The GPU path is exercised by `smoke` on
+the host.
 
 ## License
 

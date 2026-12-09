@@ -111,6 +111,25 @@ class TestLoop(unittest.TestCase):
             self.assertEqual(len(seen), 4)
             self.assertEqual(len(summary.trials), 4)
 
+    def test_report_never_calls_a_rejected_candidate_accepted(self):
+        # silu_mul was reported as "accepted" at 1.046x with CI 1.026-1.098,
+        # whose lower bound does not clear 1.05. It was rejected.
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            summary = run(
+                [TASK],
+                FakeExecutor(),
+                ScriptedProposer({"demo": ["SPEED=1.02\n"]}),
+                Budget(max_generations=1, candidates_per_generation=1, bench_rounds=2),
+                out,
+                verbose=False,
+            )
+            report.write(summary, out)
+            text = (out / "REPORT.md").read_text()
+            self.assertIn("| demo | 1.020x", text)
+            self.assertIn("rejected: CI lower bound", text)
+            self.assertNotIn("| accepted |", text)
+
     def test_resume_restores_real_sources(self):
         # A resumed trial must carry its source back, or the archive keys every
         # entry on the empty string and the report prints an empty code block.

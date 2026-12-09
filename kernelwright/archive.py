@@ -24,6 +24,7 @@ def _dominates(a: Trial, b: Trial) -> bool:
 class Archive:
     _by_task: dict[str, list[Trial]] = field(default_factory=dict)
     _seen: dict[str, set[str]] = field(default_factory=dict)
+    _accepted: dict[str, list[Trial]] = field(default_factory=dict)
 
     def add(self, trial: Trial) -> bool:
         """Insert if not dominated. Returns True when the trial is on the frontier.
@@ -41,6 +42,13 @@ class Archive:
             return False
         seen.add(key)
 
+        # Passing the gate is a separate fact from being on the frontier: a
+        # faster rejected candidate can dominate an accepted one out of it.
+        if trial.ok:
+            ok = self._accepted.setdefault(trial.task_id, [])
+            if trial.src_sha not in {t.src_sha for t in ok}:
+                ok.append(trial)
+
         current = self._by_task.setdefault(trial.task_id, [])
         if any(_dominates(other, trial) for other in current):
             return False
@@ -48,6 +56,13 @@ class Archive:
         current.append(trial)
         current.sort(key=lambda t: (-t.speedup, -t.shapes_passed))
         return True
+
+    def accepted(self, task_id: str) -> Trial | None:
+        """The fastest candidate that actually cleared the gate, or None."""
+        ok = self._accepted.get(task_id, [])
+        if not ok:
+            return None
+        return max(ok, key=lambda t: (t.speedup, t.shapes_passed))
 
     def frontier(self, task_id: str) -> list[Trial]:
         return list(self._by_task.get(task_id, []))

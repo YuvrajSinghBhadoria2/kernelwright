@@ -38,18 +38,28 @@ def write(summary: RunSummary, out_dir: Path) -> Path:
         )
 
     lines.append("\n## Per task\n")
-    lines.append("| task | best speedup | 95% CI | correct | gen | status |")
+    lines.append("| task | speedup | 95% CI | correct | gen | status |")
     lines.append("|---|---|---|---|---|---|")
+    bar = summary.budget.min_speedup
     for task in summary.tasks:
+        winner = summary.archive.accepted(task.id)
         best = summary.archive.best(task.id)
-        if best is None:
-            lines.append(f"| {task.id} | – | – | – | – | no accepted candidate |")
-            continue
-        lines.append(
-            f"| {task.id} | {_fmt(best.speedup)}x | "
-            f"{_fmt(best.speedup_lo)}–{_fmt(best.speedup_hi)} | "
-            f"{best.shapes_passed}/{best.shapes_total} | {best.generation} | accepted |"
-        )
+        if winner is not None:
+            lines.append(
+                f"| {task.id} | {_fmt(winner.speedup)}x | "
+                f"{_fmt(winner.speedup_lo)}–{_fmt(winner.speedup_hi)} | "
+                f"{winner.shapes_passed}/{winner.shapes_total} | "
+                f"{winner.generation} | accepted |"
+            )
+        elif best is not None:
+            lines.append(
+                f"| {task.id} | {_fmt(best.speedup)}x | "
+                f"{_fmt(best.speedup_lo)}–{_fmt(best.speedup_hi)} | "
+                f"{best.shapes_passed}/{best.shapes_total} | {best.generation} | "
+                f"rejected: CI lower bound {_fmt(best.speedup_lo)} < {_fmt(bar, 2)} |"
+            )
+        else:
+            lines.append(f"| {task.id} | – | – | – | – | nothing correct was measured |")
 
     if by_kind:
         lines.append("\n## Why candidates were rejected\n")

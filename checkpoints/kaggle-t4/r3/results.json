@@ -1,0 +1,183 @@
+{
+  "executor": "triton",
+  "proposer": "transformers",
+  "seconds": 2784.0,
+  "stopped_early": false,
+  "budget": {
+    "max_generations": 8,
+    "candidates_per_generation": 3,
+    "bench_rounds": 5,
+    "warmup_ms": 25,
+    "rep_ms": 100,
+    "min_speedup": 1.05,
+    "require_ci": true,
+    "seed": 0,
+    "max_minutes": 300
+  },
+  "accepted": 4,
+  "rejected_by_kind": {
+    "mismatch": 50,
+    "compile": 3,
+    "slow": 15
+  },
+  "frontier": {
+    "silu_mul": [
+      {
+        "task_id": "silu_mul",
+        "generation": 2,
+        "candidate": 2,
+        "src_sha": "0f0c47d09cb5",
+        "ok": false,
+        "error_kind": "mismatch",
+        "error": "Mismatched elements: 13895 / 14336 (96.9%) | Greatest absolute difference: 517.37890625 at index (6730,) (up to 0.01 allowed) | Greatest relative difference: 59240928.0 at index (9634,) (up to 0.01 allowed)",
+        "speedup": 1.5558,
+        "speedup_lo": 1.065,
+        "speedup_hi": 2.0479,
+        "ms_candidate": 0.00416,
+        "ms_baseline": 0.004352,
+        "shapes_passed": 2,
+        "shapes_total": 3,
+        "meta": {
+          "shape_ok": [
+            true,
+            true,
+            false
+          ],
+          "shapes": [
+            [
+              1048576
+            ],
+            [
+              11008
+            ],
+            [
+              14336
+            ]
+          ],
+          "baseline_stable": true,
+          "unstable_shapes": [],
+          "rounds": 10
+        }
+      },
+      {
+        "task_id": "silu_mul",
+        "generation": 7,
+        "candidate": 1,
+        "src_sha": "02c9aae5477b",
+        "ok": false,
+        "error_kind": "slow",
+        "error": "speedup 1.046 (95% CI 1.026-1.098) < 1.05",
+        "speedup": 1.0463,
+        "speedup_lo": 1.0256,
+        "speedup_hi": 1.098,
+        "ms_candidate": 0.004352,
+        "ms_baseline": 0.004432,
+        "shapes_passed": 3,
+        "shapes_total": 3,
+        "meta": {
+          "shape_ok": [
+            true,
+            true,
+            true
+          ],
+          "shapes": [
+            [
+              1048576
+            ],
+            [
+              11008
+            ],
+            [
+              14336
+            ]
+          ],
+          "baseline_stable": true,
+          "unstable_shapes": [],
+          "rounds": 15
+        }
+      }
+    ],
+    "softmax_rows": [
+      {
+        "task_id": "softmax_rows",
+        "generation": 0,
+        "candidate": 0,
+        "src_sha": "340565e8448f",
+        "ok": false,
+        "error_kind": "mismatch",
+        "error": "Mismatched elements: 1392 / 131072 (1.1%) | Greatest absolute difference: 0.09906005859375 at index (86, 192) (up to 0.01 allowed) | Greatest relative difference: 3.850229024887085 at index (7, 92) (up to 0.01 allowed)",
+        "speedup": 1.6346,
+        "speedup_lo": 1.6326,
+        "speedup_hi": 1.6425,
+        "ms_candidate": 0.009936,
+        "ms_baseline": 0.01632,
+        "shapes_passed": 1,
+        "shapes_total": 3,
+        "meta": {
+          "shape_ok": [
+            false,
+            false,
+            true
+          ],
+          "shapes": [
+            [
+              128,
+              1024
+            ],
+            [
+              16,
+              32768
+            ],
+            [
+              1024,
+              127
+            ]
+          ],
+          "baseline_stable": true,
+          "unstable_shapes": [],
+          "rounds": 5
+        }
+      },
+      {
+        "task_id": "softmax_rows",
+        "generation": 7,
+        "candidate": 0,
+        "src_sha": "b3f07a2bcc55",
+        "ok": true,
+        "error_kind": "ok",
+        "error": "",
+        "speedup": 1.5422,
+        "speedup_lo": 1.0688,
+        "speedup_hi": 2.0655,
+        "ms_candidate": 0.007216,
+        "ms_baseline": 0.007808,
+        "shapes_passed": 3,
+        "shapes_total": 3,
+        "meta": {
+          "shape_ok": [
+            true,
+            true,
+            true
+          ],
+          "shapes": [
+            [
+              128,
+              1024
+            ],
+            [
+              16,
+              32768
+            ],
+            [
+              1024,
+              127
+            ]
+          ],
+          "baseline_stable": true,
+          "unstable_shapes": [],
+          "rounds": 15
+        }
+      }
+    ]
+  }
+}

@@ -39,6 +39,23 @@ class TestArchive(unittest.TestCase):
         self.assertFalse(a.add(trial("same", 1.2, 4)))
         self.assertEqual(len(a.frontier("t")), 1)
 
+    def test_accepted_is_not_evicted_by_a_faster_rejected_trial(self):
+        # A 1.20x candidate that fails the CI dominates a 1.06x one that passed;
+        # the archive must still remember that 1.06x cleared the gate.
+        a = Archive()
+        good = trial("good", 1.06, 4)
+        fast = trial("fast-but-unproven", 1.20, 4, ok=False)
+        a.add(good)
+        a.add(fast)
+        self.assertEqual([t.src for t in a.frontier("t")], ["fast-but-unproven"])
+        self.assertEqual(a.accepted("t").src, "good")
+
+    def test_accepted_is_none_when_only_rejected(self):
+        a = Archive()
+        a.add(trial("slow", 1.04, 4, ok=False))
+        self.assertIsNotNone(a.best("t"))
+        self.assertIsNone(a.accepted("t"))
+
     def test_sourceless_trials_are_kept_apart(self):
         # Resumed trials can have no source; keying them on the empty string
         # would collapse two different rejections into one archive entry.

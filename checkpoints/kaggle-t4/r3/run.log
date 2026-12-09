@@ -1,0 +1,218 @@
+log -> /kaggle/working/run.log
+$ git clone --depth 80 https://github.com/YuvrajSinghBhadoria2/kernelwright.git /kaggle/working/kernelwright
+head: c7e9b44 fix: give the autotune instruction as one exact, copyable template
+$ /usr/bin/python3 -m pip install -q -U bitsandbytes
+transformers 5.20.2 · accelerate 1.15.0
+bitsandbytes 0.50.2
+torch 2.11.0+cu130 · triton 3.6.0
+cuda:0 Tesla T4 14.6 GiB sm_75 cores 40
+cuda:1 Tesla T4 14.6 GiB sm_75 cores 40
+| task | compiles | correct | timing | ms | note |
+|---|---|---|---|---|---|
+| rmsnorm | yes | 4/4 | stable | 0.0188 |  |
+| silu_mul | yes | 3/3 | stable | 0.0325 |  |
+| softmax_rows | yes | 3/3 | stable | 0.0512 |  |
+
+3/3 usable: ['rmsnorm', 'silu_mul', 'softmax_rows']
+no GH_TOKEN secret; checkpoints stay in /kaggle/working only: ImportError
+autopush: off
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[rmsnorm g0 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g0 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g0 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c0] compile 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[silu_mul g0 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g0 c1] slow 1.035x (1.014-1.091) correct=3/3
+[silu_mul g0 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g1 c0] slow 1.046x (1.022-1.090) correct=3/3
+[silu_mul g1 c1] slow 1.032x (1.022-1.098) correct=3/3
+[silu_mul g1 c2] slow 1.021x (0.986-1.098) correct=3/3
+[silu_mul g2 c0] slow 1.032x (1.000-1.098) correct=3/3
+[silu_mul g2 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g2 c2] mismatch 1.556x (1.065-2.048) correct=2/3
+[silu_mul g3 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g3 c1] slow 1.018x (1.000-1.096) correct=3/3
+[silu_mul g3 c2] slow 1.029x (1.007-1.094) correct=3/3
+[silu_mul g4 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g4 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g4 c2] slow 1.014x (1.007-1.096) correct=3/3
+[silu_mul g5 c0] slow 1.035x (1.021-1.098) correct=3/3
+[silu_mul g5 c1] slow 1.035x (1.018-1.093) correct=3/3
+[silu_mul g5 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g6 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g6 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g6 c2] slow 1.032x (1.014-1.090) correct=3/3
+[silu_mul g7 c0] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g7 c1] slow 1.046x (1.026-1.098) correct=3/3
+[silu_mul g7 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g0 c0] mismatch 1.635x (1.633-1.643) correct=1/3
+[softmax_rows g0 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g0 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g1 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g1 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g1 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g2 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g2 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g2 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g3 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g3 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g3 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g4 c0] ACCEPT 1.508x (1.051-1.537) correct=3/3
+[softmax_rows g4 c1] mismatch 0.976x (0.974-0.985) correct=1/3
+[softmax_rows g4 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g5 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g5 c1] compile 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g5 c2] slow 1.053x (0.978-1.528) correct=3/3
+[softmax_rows g6 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g6 c1] slow 1.000x (0.594-1.333) correct=3/3
+[softmax_rows g6 c2] slow 0.156x (0.032-0.538) correct=3/3
+[softmax_rows g7 c0] ACCEPT 1.542x (1.069-2.066) correct=3/3
+[softmax_rows g7 c1] ACCEPT 1.506x (1.060-1.536) correct=3/3
+[softmax_rows g7 c2] ACCEPT 1.504x (1.067-1.543) correct=3/3
+# kernelwright run
+
+- executor: `triton`  ·  proposer: `transformers`
+- generations: 8  ·  candidates/gen: 3  ·  bench rounds: 5
+- wall clock: 46.4 min  ·  trials: 72  ·  accepted: 4
+
+
+## Per task
+
+| task | best speedup | 95% CI | correct | gen | status |
+|---|---|---|---|---|---|
+| rmsnorm | – | – | – | – | no accepted candidate |
+| silu_mul | 1.046x | 1.026–1.098 | 3/3 | 7 | accepted |
+| softmax_rows | 1.542x | 1.069–2.066 | 3/3 | 7 | accepted |
+
+## Why candidates were rejected
+
+- `mismatch`: 50
+- `slow`: 15
+- `compile`: 3
+
+## Accepted sources
+
+### softmax_rows · 1.542x (1.069–2.066)
+```python
+import torch
+import triton
+import triton.language as tl
+
+# WHY: Reduced memory traffic by removing redundant exp calculations and using an optimized reduction algorithm. This should improve performance while maintaining correctness across all shapes.
+
+@triton.autotune(
+    configs=[triton.Config({"BLOCK": b}, num_warps=w)
+             for b in (256, 512, 1024, 2048) for w in (4, 8)],
+    key=["N"],
+)
+@triton.jit
+def _softmax_kernel_optimized(X, Y, stride, N, BLOCK: tl.constexpr):
+    row = tl.program_id(0)
+    x_row = X + row * stride
+    y_row = Y + row * stride
+    cols = tl.arange(0, BLOCK)
+    n_blocks = tl.cdiv(N, BLOCK)
+
+    # Seed the running max from the first chunk
+    x = tl.load(x_row + cols, mask=cols < N, other=float("-inf")).to(tl.float32)
+    m = tl.max(x, axis=0)
+    s = 0.0
+    for b in range(0, n_blocks):
+        offs = b * BLOCK + cols
+        x = tl.load(x_row + offs, mask=offs < N, other=float("-inf")).to(tl.float32)
+        sm = tl.sum(tl.exp(x - m), axis=0)
+        s += sm
+
+    # Normalize exponential values
+    for b in range(0, n_blocks):
+        offs = b * BLOCK + cols
+        x = tl.load(x_row + offs, mask=offs < N, other=float("-inf")).to(tl.float32)
+        y = tl.exp(x - m) / s
+        tl.store(y_row + offs, y.to(Y.dtype.element_ty), mask=offs < N)
+
+def softmax_rows(x: torch.Tensor) -> torch.Tensor:
+    rows, n = x.shape
+    y = torch.empty_like(x)
+    block = min(1024, triton.next_power_of_2(n))
+    _softmax_kernel_optimized[(rows,)](x, y, x.stride(0), n)
+    return y
+```
+
+### softmax_rows · 1.508x (1.051–1.537)
+```python
+# WHY: Autotuning to find optimal block sizes and warp configurations. The correct shape is expected to benefit from larger blocks and more warps.
+
+import torch
+import triton
+import triton.language as tl
+
+@triton.autotune(
+    configs=[triton.Config({"BLOCK": b}, num_warps=w)
+             for b in (256, 512, 1024, 2048) for w in (4, 8)],
+    key=["N"],
+)
+@triton.jit
+def _softmax_kernel_fast(X, Y, stride, N, BLOCK: tl.constexpr):
+    row = tl.program_id(0)
+    x_row = X + row * stride
+    y_row = Y + row * stride
+    cols = tl.arange(0, BLOCK)
+    n_blocks = tl.cdiv(N, BLOCK)
+
+    # Seed the running max from the first chunk
+    x = tl.load(x_row + cols, mask=cols < N, other=float("-inf")).to(tl.float32)
+    m = tl.max(x, axis=0)
+    for b in range(1, n_blocks):
+        offs = b * BLOCK + cols
+        x = tl.load(x_row + offs, mask=offs < N, other=float("-inf")).to(tl.float32)
+        m = tl.maximum(m, tl.max(x, axis=0))
+
+    s = 0.0
+    for b in range(0, n_blocks):
+        offs = b * BLOCK + cols
+        x = tl.load(x_row + offs, mask=offs < N, other=float("-inf")).to(tl.float32)
+        s += tl.sum(tl.exp(x - m), axis=0)
+
+    for b in range(0, n_blocks):
+        offs = b * BLOCK + cols
+        x = tl.load(x_row + offs, mask=offs < N, other=float("-inf")).to(tl.float32)
+        y = tl.exp(x - m) / s
+        tl.store(y_row + offs, y.to(Y.dtype.element_ty), mask=offs < N)
+
+def softmax_rows(x: torch.Tensor) -> torch.Tensor:
+    rows, n = x.shape
+    y = torch.empty_like(x)
+    block = min(1024, triton.next_power_of_2(n))
+    _softmax_kernel_fast[(rows,)](x, y, x.stride(0), n)
+    return y
+```
+
+### softmax_rows · 1.506x (1.060–1.536)
+```python
+# WHY: Use a 1D grid to maximize occupancy on the fewer SMs available on the T4.
+
+import torch
+import triton
+import triton.language as tl
+
+@triton.auto
