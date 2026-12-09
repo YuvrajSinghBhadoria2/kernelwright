@@ -108,6 +108,34 @@ class TestFigureData(unittest.TestCase):
         self.assertEqual(head["accepted"], 1)
         self.assertEqual(head["rejected"], {"mismatch": 1})
 
+    def test_an_invalidated_shape_is_not_plotted(self):
+        # r4 recorded 3.05x on [1048576] for a kernel that wrote a quarter of
+        # the tensor. The number must not survive into any panel.
+        shapes = [{"shape": [1048576], "speedup": 3.05, "lo": 3.02, "hi": 3.09, "rounds": 5},
+                  {"shape": [11008], "speedup": 1.04, "lo": 1.03, "hi": 1.05, "rounds": 5}]
+        data = row(task="silu_mul", gen=4, cand=2, per_shape=shapes)
+        key = ("silu_mul", 4, 2, (1048576,))
+        kept = figures.per_shape(data, {key})
+        self.assertEqual([s["shape"] for s in kept], [[11008]])
+
+    def test_invalid_json_only_withholds_the_named_shape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "invalid.json").write_text(json.dumps({"shapes": [
+                {"task_id": "t", "generation": 0, "candidate": 0,
+                 "shape": [8], "reason": "never wrote it"},
+            ]}))
+            keys = figures.invalid_shapes(path)
+        self.assertEqual(keys, {("t", 0, 0, (8,))})
+        self.assertEqual(figures.invalid_shapes(Path(tmp) / "missing"), set())
+
+    def test_the_footnote_names_what_was_withheld(self):
+        row_ = row(task="t", ok=False, speedup=1.0, per_shape=[
+            {"shape": [1], "speedup": 1.0, "lo": 1.0, "hi": 1.0, "rounds": 3}])
+        text = " ".join(figures.notes([row_], {("t", 0, 0, (1,))}))
+        self.assertIn("invalid", text)
+        self.assertIn("invalid.json", text)
+
     def test_empty_run_is_not_an_error(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

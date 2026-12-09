@@ -46,7 +46,14 @@ Every run writes these four panels in the session that produced the numbers
 (`kernelwright/figures.py`): (a) every measured candidate with the best accepted
 speedup as a step line, (b) median vs CI lower bound — the gate itself, (c) where
 the budget went, (d) accepted kernels per shape. Runs with no winner are drawn
-too; the miss is the result.
+too; the miss is the result. All four prompt revisions side by side:
+[`figures/00_runs.png`](checkpoints/kaggle-t4/figures/00_runs.png).
+
+One run had to withhold a number: `r4/invalid.json` lists two per-shape timings
+that were real measurements of memory a kernel never wrote (the stale-grid bug
+below). The figure drops those rows and says so in the footnote rather than
+redrawing a 3.05× that is not true. A plotting pass that can quietly keep a bad
+number would undo the point of the gate.
 
 What that run actually showed, which is more interesting than the number:
 

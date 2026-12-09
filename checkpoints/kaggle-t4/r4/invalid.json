@@ -1,0 +1,19 @@
+{
+ "why": "Both kernels autotune BLOCK but keep cdiv(n, 1024) for the grid, so when the tuner picks 256 only a quarter of the 1M tensor is written. Correctness and timing then read a buffer the baseline had just filled, which is where the 3.04-3.06x on [1048576] comes from. The harness now poisons every output buffer with NaN before a candidate runs (kernel v10 proves this candidate fails), and the prompt forbids a grid that does not read BLOCK from meta. Only the 1M row is withheld: the 11008 and 14336 rows wrote the whole tensor and are real.",
+ "shapes": [
+  {
+   "task_id": "silu_mul",
+   "generation": 4,
+   "candidate": 2,
+   "shape": [1048576],
+   "reason": "stale grid: BLOCK from autotune, grid from cdiv(n, 1024)"
+  },
+  {
+   "task_id": "silu_mul",
+   "generation": 6,
+   "candidate": 1,
+   "shape": [1048576],
+   "reason": "stale grid: BLOCK from autotune, grid from cdiv(n, 1024)"
+  }
+ ]
+}

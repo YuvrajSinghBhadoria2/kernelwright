@@ -36,6 +36,13 @@ COLORS = {
 TASK_ORDER = ("rmsnorm", "silu_mul", "softmax_rows")
 
 
+def MaxNLocator(integer: bool = False):  # noqa: N802 - mirrors the matplotlib name
+    """Integer ticks for count axes; importing matplotlib here keeps data prep clean."""
+    from matplotlib.ticker import MaxNLocator as _MaxNLocator
+
+    return _MaxNLocator(integer=integer)
+
+
 # --------------------------------------------------------------------------
 # data
 # --------------------------------------------------------------------------
@@ -122,9 +129,51 @@ def accepted_rows(rows: list[dict]) -> list[dict]:
     return [best[t] for t in sorted(best, key=_task_rank)]
 
 
-def per_shape(row: dict) -> list[dict]:
+def per_shape(row: dict, invalid: set | None = None) -> list[dict]:
+    """Per-shape measurements, minus the ones a post-hoc review threw out.
+
+    `invalid` holds (task, generation, candidate, shape) keys from
+    `invalid.json`: timings the harness recorded for memory the kernel never
+    wrote. Dropping them here keeps a 3.05x artefact out of every panel.
+    """
     shapes = (row.get("meta") or {}).get("per_shape") or []
-    return [s for s in shapes if s.get("rounds")]
+    out = []
+    for shape in shapes:
+        if not shape.get("rounds"):
+            continue
+        key = _shape_key(row, shape)
+        if invalid and key in invalid:
+            continue
+        out.append(shape)
+    return out
+
+
+def _shape_key(row: dict, shape: dict) -> tuple:
+    return (row["task_id"], row["generation"], row["candidate"], tuple(shape["shape"]))
+
+
+def invalid_shapes(run_dir: Path) -> set:
+    """`invalid.json` in a run directory, as a set of shape keys.
+
+    Exists because r4's harness accepted a kernel that wrote a quarter of the
+    tensor: the fix stops it recurring, and this stops the stale number from
+    being plotted as if it were a measurement.
+    """
+    path = Path(run_dir) / "invalid.json"
+    if not path.exists():
+        return set()
+    data = json.loads(path.read_text())
+    return {
+        (e["task_id"], e["generation"], e["candidate"], tuple(e["shape"]))
+        for e in data.get("shapes", [])
+    }
+
+
+def invalid_reasons(run_dir: Path) -> list[dict]:
+    path = Path(run_dir) / "invalid.json"
+    if not path.exists():
+        return []
+    return json.loads(path.read_text()).get("shapes", [])
 
 
 def headline(rows: list[dict], md: dict) -> dict:
@@ -193,15 +242,42 @@ def audit_result(run_dir: Path) -> dict | None:
     return json.loads(path.read_text())
 
 
-def draw_search_curve(ax, rows: list[dict], bar: float) -> None:
+def notes(rows: list[dict], invalid: set | None = None) -> list[str]:
+    """Footnotes that no panel has room for.
+
+    Kept out of the axes: every in-frame corner is either the legend, a data
+    point, or the gate line.
+    """
+    unmeasured = [t for t, rs in by_task(rows).items() if not timed(rs)]
+    off = [r["speedup"] for r in timed(rows) if r["speedup"] < 0.85]
+    out = []
+    if off:
+        out.append(
+            f"{len(off)} candidate{'s' if len(off) > 1 else ''} below 0.85× "
+            f"{'are' if len(off) > 1 else 'is'} not drawn in (a) or (b) "
+            f"(lowest {min(off):.2f}×)"
+        )
+    if unmeasured:
+        out.append(
+            f"{', '.join(unmeasured)}: no candidate was numerically correct, so "
+            f"nothing could be timed"
+        )
+    if invalid:
+        n = len(invalid)
+        out.append(
+            f"{n} per-shape timing{'s' if n > 1 else ''} withheld as invalid: the "
+            f"kernel never wrote that memory (see invalid.json)"
+        )
+    return out
+
+
+def draw_search_curve(ax, rows: list[dict], bar: float, invalid: set | None = None) -> None:
     tasks = list(by_task(rows))
     labels = _label_tasks(tasks)
-    unmeasured: list[str] = []
     for i, (task_id, task_rows) in enumerate(by_task(rows).items()):
         colour = list(COLORS.values())[i]
         measured = timed(task_rows)
         if not measured:
-            unmeasured.append(task_id)
             continue
         xs = list(range(len(measured)))
         ys = [r["speedup"] for r in measured]
@@ -210,7 +286,7 @@ def draw_search_curve(ax, rows: list[dict], bar: float) -> None:
         # median of 1.06 hiding a 3.06 on one shape is exactly what a reader
         # must not miss.
         for x, row in zip(xs, measured):
-            shapes = per_shape(row)
+            shapes = per_shape(row, invalid)
             if len(shapes) >= 2:
                 lo = min(s["speedup"] for s in shapes)
                 hi = max(s["speedup"] for s in shapes)
@@ -241,42 +317,28 @@ def draw_search_curve(ax, rows: list[dict], bar: float) -> None:
     ax.set_ylabel("speedup vs baseline ($\\times$)")
     ax.set_title("(a) every measured candidate; step line is the best accepted")
     top = max([1.12] + [r["speedup"] for r in timed(rows)]
-              + [s["speedup"] for r in timed(rows) for s in per_shape(r)]) * 1.06
+              + [s["speedup"] for r in timed(rows) for s in per_shape(r, invalid)]) * 1.06
     ax.set_ylim(0.85, top)
-    off = [r["speedup"] for r in timed(rows) if r["speedup"] < 0.85]
-    notes = []
-    if off:
-        notes.append(
-            f"{len(off)} candidate{'s' if len(off) > 1 else ''} below axis "
-            f"(min {min(off):.2f}$\\times$)"
-        )
-    if unmeasured:
-        notes.append(
-            f"{', '.join(unmeasured)}: nothing measured — every candidate "
-            f"failed to compile or was numerically wrong"
-        )
-    if notes:
-        import textwrap
-
-        ax.text(
-            0.01, 0.76,
-            "\n".join(textwrap.fill(n, 58) for n in notes),
-            transform=ax.transAxes,
-            fontsize=6.3,
-            color=COLORS["muted"],
-            va="top",
-            linespacing=1.4,
-        )
     if ax.get_legend_handles_labels()[0]:
         ax.legend(loc="upper left", frameon=False, ncols=1)
     ax.grid(axis="y", alpha=0.25, linestyle=":")
 
 
 def draw_gate(ax, rows: list[dict], bar: float) -> None:
+    """Median vs CI lower bound: the two numbers the gate actually compares.
+
+    Everything below 0.85x is a reject for reasons that need no plot, and
+    letting one 0.48x candidate set the axis range would squash every point
+    near the gate into a single smear. Those are counted in the footnote, not
+    drawn.
+    """
+    floor = 0.85
     points = timed(rows)
     for task_id, task_rows in by_task(rows).items():
         for row in task_rows:
             if row.get("speedup", 0.0) <= 0:
+                continue
+            if row["speedup"] < floor:
                 continue
             colour = COLORS["accepted"] if row.get("ok") else COLORS["slow"]
             marker = "o" if row.get("ok") else "x"
@@ -291,11 +353,11 @@ def draw_gate(ax, rows: list[dict], bar: float) -> None:
                 alpha=0.9,
             )
     if points:
-        lo = min(min(r["speedup_lo"], r["speedup"] * 0.98) for r in points)
-        hi = max(r["speedup"] for r in points)
-        ax.axvspan(lo - 0.05, bar, ymin=0, ymax=1, color=COLORS["rule"], alpha=0.12, zorder=0)
-        ax.set_xlim(lo - 0.05, hi + 0.05)
-        ax.set_ylim(lo - 0.05, hi + 0.05)
+        lo = floor
+        hi = max(max(r["speedup"] for r in points), bar) + 0.05
+        ax.axvspan(lo, bar, ymin=0, ymax=1, color=COLORS["rule"], alpha=0.12, zorder=0)
+        ax.set_xlim(lo, hi)
+        ax.set_ylim(lo, hi)
     ax.axhline(bar, color=COLORS["ink"], linestyle="--", linewidth=0.8, zorder=1)
     ax.axvline(bar, color=COLORS["ink"], linestyle="--", linewidth=0.8, zorder=1)
     ax.text(0.03, 0.95, "rejected\n(CI below bar)", transform=ax.transAxes, fontsize=6.5,
@@ -306,7 +368,12 @@ def draw_gate(ax, rows: list[dict], bar: float) -> None:
     ax.grid(alpha=0.25, linestyle=":")
     ax.scatter([], [], marker="o", color=COLORS["accepted"], label="accepted", s=20)
     ax.scatter([], [], marker="x", color=COLORS["slow"], label="correct, rejected", s=16)
-    ax.legend(loc="lower right", frameon=False)
+    # Below the axes: a legend inside the frame sits on top of the dots, which
+    # are the whole point of the panel.
+    ax.legend(
+        loc="upper center", bbox_to_anchor=(0.5, -0.24), ncols=2, frameon=False,
+        handletextpad=0.2,
+    )
 
 
 def draw_outcomes(ax, rows: list[dict]) -> None:
@@ -334,10 +401,12 @@ def draw_outcomes(ax, rows: list[dict]) -> None:
     ax.set_title("(c) where the budget went")
     ax.legend(frameon=False, ncols=4, loc="upper center", bbox_to_anchor=(0.5, -0.20))
     ax.grid(axis="y", alpha=0.25, linestyle=":")
-    ax.set_ylim(0, max(bottom + [1]) * 1.16)
+    ax.set_ylim(0, max(bottom + [1]) * 1.12 + 0.9)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
 
 
-def draw_forest(ax, rows: list[dict], bar: float, audit: dict | None = None) -> None:
+def draw_forest(ax, rows: list[dict], bar: float, audit: dict | None = None,
+                invalid: set | None = None) -> None:
     """Accepted kernels per shape, pooled row included.
 
     Prefers `audit.json` — a re-measurement of the committed source — because it
@@ -376,7 +445,7 @@ def draw_forest(ax, rows: list[dict], bar: float, audit: dict | None = None) -> 
             task = row["task_id"]
             entries.append((f"{task}\npooled", row["speedup"], row["speedup_lo"],
                             row["speedup_hi"], True))
-            shapes = per_shape(row)
+            shapes = per_shape(row, invalid)
             for shape in shapes:
                 entries.append(
                     (f"{task}\n{tuple(shape['shape'])}", shape["speedup"], shape["lo"],
@@ -441,6 +510,7 @@ def write_run(run_dir: Path, out_dir: Path | None = None, subtitle: str | None =
         return []
     bar = float((md.get("budget") or {}).get("min_speedup", 1.05))
     audit = audit_result(run_dir)
+    invalid = invalid_shapes(run_dir)
     title = f"kernelwright {run_dir.name}: {_caption(rows, md)}"
     if subtitle:
         title = f"{title}\n{subtitle}"
@@ -457,21 +527,30 @@ def write_run(run_dir: Path, out_dir: Path | None = None, subtitle: str | None =
         if fn is draw_outcomes:
             fn(ax, rows)
         elif fn is draw_forest:
-            fn(ax, rows, bar, audit)
+            fn(ax, rows, bar, audit, invalid)
         else:
-            fn(ax, rows, bar)
+            if fn is draw_search_curve:
+                fn(ax, rows, bar, invalid)
+            else:
+                fn(ax, rows, bar)
         fig.suptitle(title, fontsize=8.5, y=1.03)
+        if name == "01_search_curve.png" and notes(rows, invalid):
+            fig.text(0.5, -0.06, "\n".join(notes(rows, invalid)), ha="center", va="top",
+                     fontsize=6.3, color=COLORS["muted"], linespacing=1.5)
         path = out_dir / name
         fig.savefig(path)
         plt.close(fig)
         written.append(path)
 
     fig, axes = plt.subplots(2, 2, figsize=(9.2, 6.4))
-    draw_search_curve(axes[0, 0], rows, bar)
+    draw_search_curve(axes[0, 0], rows, bar, invalid)
     draw_gate(axes[0, 1], rows, bar)
     draw_outcomes(axes[1, 0], rows)
-    draw_forest(axes[1, 1], rows, bar, audit)
+    draw_forest(axes[1, 1], rows, bar, audit, invalid)
     fig.suptitle(title, fontsize=10, fontweight="bold")
+    if notes(rows, invalid):
+        fig.text(0.5, -0.045, "\n".join(notes(rows, invalid)), ha="center", va="top",
+                 fontsize=6.5, color=COLORS["muted"], linespacing=1.5)
     path = out_dir / "00_summary.png"
     fig.savefig(path)
     plt.close(fig)
@@ -515,6 +594,8 @@ def write_suite(base: Path, out_dir: Path | None = None) -> list[Path]:
         ax.set_title(title)
         ax.grid(axis="y", alpha=0.25, linestyle=":")
         ax.margins(y=0.18)
+        if "%" not in fmt:
+            ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     fig.suptitle("kernelwright: four prompt revisions, same corpus, same gate", fontsize=9)
     fig.text(
         0.5,
