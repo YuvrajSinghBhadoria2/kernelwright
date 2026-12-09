@@ -40,6 +40,14 @@ The win is the wide row, where a bigger block really does cut the number of
 chunked passes; on a 1024-wide row it is 10%. Any claim of "1.5× faster softmax"
 without that table would be the sort of thing this project exists to avoid.
 
+![r3 summary](checkpoints/kaggle-t4/r3/figures/00_summary.png)
+
+Every run writes these four panels in the session that produced the numbers
+(`kernelwright/figures.py`): (a) every measured candidate with the best accepted
+speedup as a step line, (b) median vs CI lower bound — the gate itself, (c) where
+the budget went, (d) accepted kernels per shape. Runs with no winner are drawn
+too; the miss is the result.
+
 What that run actually showed, which is more interesting than the number:
 
 - **The model's stated reason was wrong; its diff was right.** All four accepted
@@ -52,10 +60,20 @@ What that run actually showed, which is more interesting than the number:
   threshold check would have shipped it. This is the difference the project is
   about.
 - **A 7B is not a kernel author.** 50 of 72 candidates were wrong on some shape,
-  15 were correct but not faster, 3 did not compile. Two earlier runs are kept
-  too — [`r1`](checkpoints/kaggle-t4/r1) (4 trials, 0 accepted) and
-  [`r2`](checkpoints/kaggle-t4/r2) (72 trials, 0 accepted, where 47 of the
-  failures turned out to be defects in the prompt, not the model).
+  15 were correct but not faster, 3 did not compile. A fourth run targeted the
+  two tasks that had never won (`r4`, 48 candidates, 24 min): 0 accepted, and
+  `rmsnorm` was wrong on *every* shape in all 24 attempts. `silu_mul` clustered at
+  1.00× on 11008 elements and 1.02–1.10× on 1M — the memory-bandwidth roof, not
+  a search problem. All four runs are kept: [`r1`](checkpoints/kaggle-t4/r1),
+  [`r2`](checkpoints/kaggle-t4/r2), [`r3`](checkpoints/kaggle-t4/r3),
+  [`r4`](checkpoints/kaggle-t4/r4).
+- **The harness accepted a kernel that never wrote its output.** In `r4` two
+  candidates scored 3.06× on the 1M shape. They autotune `BLOCK` but keep
+  `cdiv(n, 1024)` for the grid, so when the tuner picks 256 only a quarter of the
+  tensor is written — and `torch.empty_like` returned a block the baseline had
+  just filled with the right answer. Outputs are now poisoned with NaN before
+  every candidate call, and the prompt forbids a stale grid. The gate is only as
+  good as what feeds it.
 
 ## Design
 
@@ -115,12 +133,19 @@ To check a claim rather than make one:
 
 ```bash
 python -m kernelwright.cli audit --tasks tasks --task softmax_rows \
-  --src checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py --rounds 9
+  --src checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py --rounds 9 --save
 ```
 
 It re-compiles the committed source, runs the same gate against the same
-baseline, prints the per-shape table, and exits non-zero if the win no longer
-clears the bar.
+baseline, prints the per-shape table, writes `AUDIT.md` + `audit.json` into the
+run, and exits non-zero if the win no longer clears the bar.
+
+Figures are written by `run` automatically. For a finished run:
+
+```bash
+python -m kernelwright.cli figures --run checkpoints/kaggle-t4/r3
+python -m kernelwright.cli figures --base checkpoints/kaggle-t4   # all runs, one chart
+```
 
 ## Free GPU
 

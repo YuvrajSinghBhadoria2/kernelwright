@@ -23,6 +23,35 @@ def audit(executor: Executor, task: Task, src_path: Path, budget: Budget) -> Tri
     return run_trial(executor, task, baseline, src_path.read_text(), 0, 0, budget)
 
 
+def to_json(trial: Trial, task: Task, src_path: Path, budget: Budget) -> dict:
+    """The audit as data, so figures and the report can consume it."""
+    return {
+        "task_id": task.id,
+        "src": str(src_path),
+        "verdict": "PASSED" if trial.ok else f"FAILED ({trial.error_kind})",
+        "bar": budget.min_speedup,
+        "correct": f"{trial.shapes_passed}/{trial.shapes_total}",
+        "rounds": max((r.get("rounds", 0) for r in trial.meta.get("per_shape", [])), default=0),
+        "pooled": {
+            "speedup": round(trial.speedup, 4),
+            "lo": round(trial.speedup_lo, 4),
+            "hi": round(trial.speedup_hi, 4),
+        },
+        "shapes": [
+            {
+                "shape": list(r["shape"]),
+                "speedup": r["speedup"],
+                "lo": r["lo"],
+                "hi": r["hi"],
+                "ms_baseline": r["ms_baseline"],
+                "rounds": r["rounds"],
+            }
+            for r in trial.meta.get("per_shape", [])
+        ],
+        "error": trial.error,
+    }
+
+
 def to_markdown(trial: Trial, task: Task, budget: Budget) -> str:
     verdict = "PASSED" if trial.ok else f"FAILED ({trial.error_kind})"
     lines = [

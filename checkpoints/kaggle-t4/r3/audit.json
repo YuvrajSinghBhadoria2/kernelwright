@@ -1,0 +1,15 @@
+{
+ "task_id": "softmax_rows",
+ "src": "checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py",
+ "verdict": "PASSED",
+ "bar": 1.05,
+ "correct": "3/3",
+ "rounds": 9,
+ "pooled": {"speedup": 1.481, "lo": 1.124, "hi": 2.083},
+ "shapes": [
+  {"shape": [16, 32768], "speedup": 2.083, "lo": 2.083, "hi": 2.089, "ms_baseline": 0.0512, "rounds": 9},
+  {"shape": [1024, 127], "speedup": 1.481, "lo": 1.478, "hi": 1.508, "ms_baseline": 0.0151, "rounds": 9},
+  {"shape": [128, 1024], "speedup": 1.103, "lo": 1.079, "hi": 1.118, "ms_baseline": 0.0076, "rounds": 9}
+ ],
+ "error": ""
+}

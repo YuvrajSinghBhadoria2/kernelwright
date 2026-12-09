@@ -1,13 +1,14 @@
-"""CLI: `python -m kernelwright.cli {smoke,run} ...`"""
+"""CLI: `python -m kernelwright.cli {smoke,run,audit,figures} ...`"""
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from . import audit as audit_mod
-from . import report, smoke
+from . import figures, report, smoke
 from .executor import FakeExecutor, TritonExecutor
 from .loop import run
 from .proposer import LLMProposer, ScriptedProposer, TransformersProposer
@@ -74,6 +75,17 @@ def build_parser() -> argparse.ArgumentParser:
     a.add_argument("--rounds", type=int, default=9, help="interleaved rounds (more is tighter)")
     a.add_argument("--min-speedup", type=float, default=1.05)
     a.add_argument("--dry-run", action="store_true", help="use the CPU fake executor")
+    a.add_argument(
+        "--save",
+        action="store_true",
+        help="write AUDIT.md and audit.json into the run directory, so figures can use them",
+    )
+
+    g = sub.add_parser("figures", help="draw the figures for one run, or for every run")
+    g.add_argument("--run", type=Path, default=None, help="a run directory with trials.jsonl")
+    g.add_argument("--base", type=Path, default=None, help="parent of every run, for the cross-run chart")
+    g.add_argument("--out", type=Path, default=None, help="where to write PNGs (default: <run>/figures)")
+    g.add_argument("--subtitle", default=None, help="second line of the figure title, e.g. the host")
     return p
 
 
@@ -121,8 +133,57 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     executor = FakeExecutor() if args.dry_run else TritonExecutor()
     budget = Budget(bench_rounds=args.rounds, min_speedup=args.min_speedup)
     trial = audit_mod.audit(executor, tasks[0], args.src, budget)
-    print(audit_mod.to_markdown(trial, tasks[0], budget))
+    text = audit_mod.to_markdown(trial, tasks[0], budget)
+    print(text)
+    if args.save:
+        run_dir = args.src.resolve().parents[2]
+        (run_dir / "AUDIT.md").write_text(text)
+        (run_dir / "audit.json").write_text(
+            json.dumps(audit_mod.to_json(trial, tasks[0], args.src, budget), indent=1) + "\n"
+        )
+        print(f"wrote {run_dir / 'AUDIT.md'} and {run_dir / 'audit.json'}")
     return 0 if trial.ok else 1
+
+
+def _draw(run_dir: Path, out: Path | None, subtitle: str | None = None) -> int:
+    """Render one run's figures; a missing plotting stack is a warning, not a failure."""
+    try:
+        paths = figures.write_run(run_dir, out, subtitle)
+    except ImportError as exc:
+        print(
+            f"figures skipped: {exc}. Install matplotlib and re-run:\n"
+            f"  python -m kernelwright.cli figures --run {run_dir}",
+            file=sys.stderr,
+        )
+        return 0
+    for path in paths:
+        print(f"  {path}")
+    return len(paths)
+
+
+def _cmd_figures(args: argparse.Namespace) -> int:
+    if args.base is not None:
+        runs = [d for d in sorted(args.base.iterdir()) if (d / "trials.jsonl").exists()]
+        if not runs:
+            print(f"no runs with trials.jsonl under {args.base}", file=sys.stderr)
+            return 1
+    else:
+        runs = [args.run or Path("runs/latest")]
+    written = 0
+    for run_dir in runs:
+        if not (run_dir / "trials.jsonl").exists():
+            print(f"no trials.jsonl in {run_dir}", file=sys.stderr)
+            return 1
+        written += _draw(run_dir, args.out, args.subtitle)
+    if args.base is not None:
+        try:
+            for path in figures.write_suite(args.base, args.out):
+                print(f"  {path}")
+                written += 1
+        except ImportError:
+            pass
+    print(f"{written} figure(s)")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -131,6 +192,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_smoke(args)
     if args.cmd == "audit":
         return _cmd_audit(args)
+    if args.cmd == "figures":
+        return _cmd_figures(args)
     if args.cmd != "run":
         return 2
 
@@ -157,6 +220,9 @@ def main(argv: list[str] | None = None) -> int:
 
     accepted = sum(1 for t in summary.trials if t.ok)
     print(f"\n{accepted}/{len(summary.trials)} accepted · report: {path}")
+    # Figures are part of the artifact, not an afterthought: a run that produced
+    # numbers but no picture is a run nobody reads.
+    _draw(args.out, None)
     return 0
 
 

@@ -95,13 +95,14 @@ ROOT = pathlib.Path("/kaggle/working/kernelwright")
 # Measured on a T4: ~24 s per trial (7B in 4-bit, ~600 output tokens), so
 # 8 x 3 x 3 tasks is ~70 trials, roughly 30-45 min of a 30 h weekly quota.
 # Use 1 for a plumbing check.
-TASK_IDS: list[str] = ["rmsnorm", "silu_mul"]   # [] = every task
+TASK_IDS: list[str] = []          # [] = every task
 GENERATIONS = 8
 CANDIDATES = 3
 ROUNDS = 5
 MIN_SPEEDUP = 1.05
 MAX_MINUTES = 300                 # stop starting trials well inside the 12 h cap
 MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
+SUBTITLE = "Qwen2.5-Coder-7B-Instruct 4-bit · 1× Tesla T4 · free Kaggle tier"
 # A run directory per proposer revision: r1 was the first prompt (4 trials, 0
 # accepted). Bump this whenever the prompt changes, or `--resume` will skip the
 # indices the old prompt already used.
@@ -111,7 +112,7 @@ RUN = "r4"
 #   AUDIT = "checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py"
 # Empty means run the search loop. The audit prints the per-shape table the
 # pooled 1.5x hides, which is the first thing a reviewer asks about.
-AUDIT = ""
+AUDIT = "checkpoints/kaggle-t4/r4/candidates/silu_mul/g004c002.py"
 AUDIT_ROUNDS = 9
 
 
@@ -211,7 +212,10 @@ load, about a minute of quota — and it writes `AUDIT.md` next to the run.
 audited = False
 
 if AUDIT:
+    import json
+
     from kernelwright import audit as audit_mod
+    from kernelwright import figures as figures_mod
 
     src = ROOT / AUDIT
     task_id = src.parent.name
@@ -223,8 +227,22 @@ if AUDIT:
 
     run_dir = src.parents[2]
     (run_dir / "AUDIT.md").write_text(text)
+    (run_dir / "audit.json").write_text(
+        json.dumps(audit_mod.to_json(trial, task, src, abudget), indent=1) + "\\n"
+    )
     pathlib.Path("/kaggle/working/AUDIT.md").write_text(text)
-    print("wrote", run_dir / "AUDIT.md")
+    print("wrote", run_dir / "AUDIT.md", "and", run_dir / "audit.json")
+
+    # Re-draw the run's figures so panel (d) uses this re-measurement.
+    try:
+        for png in figures_mod.write_run(run_dir, subtitle=SUBTITLE):
+            print("figure:", png)
+        outdir = pathlib.Path("/kaggle/working/figures")
+        outdir.mkdir(parents=True, exist_ok=True)
+        for png in (run_dir / "figures").glob("*.png"):
+            (outdir / png.name).write_bytes(png.read_bytes())
+    except Exception as exc:  # noqa: BLE001
+        print("figures skipped:", type(exc).__name__, exc)
     audited = True
 """,
     ),
@@ -326,6 +344,21 @@ else:
     path = report.write(summary, OUT)
     push("checkpoint: end of session")
     print(path.read_text()[:4000])
+
+    # Figures are part of the result, drawn in the same session that produced
+    # the numbers. A plotting failure must never cost a finished run, so it is
+    # reported and skipped; copy them out for `kaggle kernels output` too.
+    try:
+        from kernelwright import figures
+
+        for png in figures.write_run(OUT, subtitle=SUBTITLE):
+            print("figure:", png)
+        shutil_copy = pathlib.Path("/kaggle/working/figures")
+        shutil_copy.mkdir(parents=True, exist_ok=True)
+        for png in (OUT / "figures").glob("*.png"):
+            (shutil_copy / png.name).write_bytes(png.read_bytes())
+    except Exception as exc:  # noqa: BLE001
+        print("figures skipped:", type(exc).__name__, exc)
 """,
     ),
     cell(
