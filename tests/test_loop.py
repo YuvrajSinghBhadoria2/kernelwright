@@ -122,6 +122,22 @@ class TestLoop(unittest.TestCase):
             self.assertIsNotNone(best)
             self.assertIn("SPEED=1.31", best.src)
 
+    def test_identical_proposals_never_reach_the_gate(self):
+        # The model's favourite output is a copy of the input kernel; measuring
+        # it costs a full trial and can only ever return 1.00x.
+        with tempfile.TemporaryDirectory() as d:
+            script = {"demo": ["SPEED=1.0\n", "SPEED=1.4\n", "SPEED=1.4\n"]}
+            summary = run(
+                [TASK],
+                FakeExecutor(),
+                ScriptedProposer(script),
+                Budget(max_generations=1, candidates_per_generation=3, bench_rounds=2),
+                Path(d),
+                verbose=False,
+            )
+            self.assertEqual(len(summary.trials), 1)
+            self.assertTrue(summary.trials[0].ok)
+
     def test_wall_clock_box_stops_cleanly(self):
         # A box so small the deadline has already passed: no trials, no crash,
         # and the summary says so instead of pretending the run finished.

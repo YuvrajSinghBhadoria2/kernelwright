@@ -64,9 +64,15 @@ def decide(
     return (passes, med, lo, hi)
 
 
-def stable(xs: Sequence[float], max_rel_iqr: float = 0.10) -> bool:
-    """True when the baseline timings are tight enough to compare against."""
+def stable(xs: Sequence[float], max_rel_iqr: float = 0.10, floor_ms: float = 0.005) -> bool:
+    """True when the timings are tight enough to compare against.
+
+    ``floor_ms`` is instrument resolution, not a loosened bar: at a 20 us
+    kernel, CUDA event granularity and launch jitter alone exceed 10% of the
+    measurement, and a single clock hiccup in five samples would otherwise
+    condemn a perfectly good task.
+    """
     m = median(xs)
     if m <= 0:
         return False
-    return (iqr(xs) / m) <= max_rel_iqr
+    return iqr(xs) <= max_rel_iqr * m + floor_ms

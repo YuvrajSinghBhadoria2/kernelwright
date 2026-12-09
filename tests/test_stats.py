@@ -49,6 +49,13 @@ class TestStable(unittest.TestCase):
     def test_drifting_timings_are_not(self):
         self.assertFalse(stable([1.0, 1.4, 0.8, 1.5]))
 
+    def test_tiny_kernel_jitter_is_not_drift(self):
+        # 18 us kernel: 2 us of event/launch jitter is the instrument, not noise.
+        self.assertTrue(stable([0.0179, 0.0181, 0.0184, 0.0186, 0.0205]))
+
+    def test_a_real_degradation_still_fails_on_a_tiny_kernel(self):
+        self.assertFalse(stable([0.018, 0.018, 0.030, 0.031, 0.032]))
+
 
 if __name__ == "__main__":
     unittest.main()

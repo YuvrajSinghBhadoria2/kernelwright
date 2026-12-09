@@ -92,15 +92,20 @@ import os, subprocess, sys, time, pathlib
 REPO = "https://github.com/YuvrajSinghBhadoria2/kernelwright.git"
 ROOT = pathlib.Path("/kaggle/working/kernelwright")
 
-# 1 = ~20 min, proves clone + model load + Triton + checkpoint push.
-# Raise to 6 (~4 h) for the real run once the plumbing is proven.
+# Measured on a T4: ~24 s per trial (7B in 4-bit, ~600 output tokens), so
+# 8 x 3 x 3 tasks is ~70 trials, roughly 30-45 min of a 30 h weekly quota.
+# Use 1 for a plumbing check.
 TASK_IDS: list[str] = []          # [] = every task
-GENERATIONS = 1
-CANDIDATES = 2
+GENERATIONS = 8
+CANDIDATES = 3
 ROUNDS = 5
 MIN_SPEEDUP = 1.05
-MAX_MINUTES = 480                 # stop starting trials well inside the 12 h cap
+MAX_MINUTES = 300                 # stop starting trials well inside the 12 h cap
 MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
+# A run directory per proposer revision: r1 was the first prompt (4 trials, 0
+# accepted). Bump this whenever the prompt changes, or `--resume` will skip the
+# indices the old prompt already used.
+RUN = "r2"
 
 
 def sh(*cmd, **kw):
@@ -200,7 +205,7 @@ import base64, json
 from kernelwright import loop, report
 from kernelwright.proposer import TransformersProposer
 
-OUT = ROOT / "checkpoints" / "kaggle-t4"
+OUT = ROOT / "checkpoints" / "kaggle-t4" / RUN
 OUT.mkdir(parents=True, exist_ok=True)
 
 token = None

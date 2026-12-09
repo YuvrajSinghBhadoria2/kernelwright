@@ -69,33 +69,47 @@ kaggle kernels output yuvrajsinghbhadoria/kernelwright-t4 -p runs/kaggle
 
 ## Sizing a run
 
-The notebook defaults to `GENERATIONS = 6`, `CANDIDATES = 2`, i.e. 36 trials
-over 3 tasks. Generation is the expensive half: ~90 s per candidate on a T4 in
-4-bit, plus ~15 s to gate each candidate. Expect roughly 3.5–4 h.
+Measured, not estimated: one trial is about **24 seconds** on a single T4 —
+roughly 15-20 s of generation (7B in 4-bit, ~600 output tokens) plus 4-6 s of
+gating (5 interleaved rounds x 2 arms x 125 ms per shape, plus compile). So the
+defaults — `GENERATIONS = 8`, `CANDIDATES = 3`, 3 tasks — are ~70 trials, about
+30–45 minutes, or 2% of the weekly quota. That is cheap enough to iterate on the
+prompt several times in one evening.
 
-Start with `GENERATIONS = 1` on the first ever run (~15 min). It proves the
-clone, the model load, the Triton path and the push before you spend a third of
-the weekly quota on an infrastructure bug.
-
-`MAX_MINUTES = 480` stops *starting* new trials at hour 8 and still writes the
+`MAX_MINUTES = 300` stops *starting* new trials at hour 5 and still writes the
 report, so the 12 h cap can never truncate the artifact.
+
+The first ever run should be `GENERATIONS = 1` (~3 min): clone, model load,
+Triton path and report, before you trust a longer one.
 
 ## Resuming
 
-The durable state is `checkpoints/kaggle-t4/trials.jsonl`, one line per trial.
-It is inside the clone, so it is committed and pushed like any other file. A new
-session clones the repo, finds the checkpoint, and
+The durable state is `checkpoints/kaggle-t4/trials.jsonl` (one line per trial)
+plus `checkpoints/kaggle-t4/candidates/` (every candidate's source). They are
+inside the clone, so a session that can push keeps them on `main`, and the next
+session clones, finds the checkpoint and
 
 ```python
 loop.run(..., out_dir=OUT, resume=True)
 ```
 
-replays the log, rebuilds the Pareto archive, and skips every
+replays the log, rebuilds the Pareto archive with real sources, and skips every
 `(task, generation, candidate)` that already has a verdict. No work is repeated.
 
-If a session dies before the 15-minute push, the file is still on the Kaggle
-filesystem and is part of the saved notebook output; download it from the
-notebook's Output tab and drop it back into `checkpoints/kaggle-t4/`.
+**A CLI-pushed kernel cannot push back.** `kaggle_secrets` is not installed in
+those images, so the notebook prints `no GH_TOKEN secret; autopush: off` and the
+checkpoint stays in `/kaggle/working`. That is not a failure — fetch it and
+commit it yourself:
+
+```bash
+kaggle kernels output yuvrajsinghbhadoria/kernelwright-t4 -p /tmp/kw
+cp -r /tmp/kw/kernelwright/checkpoints/kaggle-t4 checkpoints/
+git add checkpoints && git commit -m "checkpoint: t4 session" && git push
+```
+
+The next push of the notebook then resumes from that state. In the UI path
+(where `kaggle_secrets` does exist) the autopush hook handles it every 15
+minutes instead.
 
 ## Reading the output
 

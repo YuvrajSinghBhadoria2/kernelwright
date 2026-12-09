@@ -38,19 +38,19 @@ def _measure(
     task: Task,
     budget: Budget,
     shapes_ok: list[bool],
-) -> tuple[list[float], list[float], list[float]]:
-    """Interleaved A/B rounds: (speedups, candidate_ms, baseline_ms)."""
+) -> tuple[list[float], list[float], list[list[float]]]:
+    """Interleaved A/B rounds: (speedups, candidate_ms, baseline_ms per shape)."""
     speedups: list[float] = []
     cand_ms: list[float] = []
-    base_ms: list[float] = []
+    base_ms: list[list[float]] = [[] for _ in task.cases]
     for _ in range(budget.bench_rounds):
-        for case, ok in zip(task.cases, shapes_ok):
+        for index, (case, ok) in enumerate(zip(task.cases, shapes_ok)):
             if not ok:
                 continue
             t_c = executor.bench(candidate, task, case, budget.warmup_ms, budget.rep_ms)
             t_b = executor.bench(baseline, task, case, budget.warmup_ms, budget.rep_ms)
             cand_ms.append(t_c)
-            base_ms.append(t_b)
+            base_ms[index].append(t_b)
             if t_c > 0:
                 speedups.append(t_b / t_c)
     return speedups, cand_ms, base_ms
@@ -110,8 +110,15 @@ def run_trial(
     trial.speedup_lo = lo
     trial.speedup_hi = hi
     trial.ms_candidate = min(cand_ms) if cand_ms else 0.0
-    trial.ms_baseline = min(base_ms) if base_ms else 0.0
-    trial.meta["baseline_stable"] = stable(base_ms)
+    all_base = [x for xs in base_ms for x in xs]
+    trial.ms_baseline = min(all_base) if all_base else 0.0
+    unstable = [
+        list(task.cases[i].shape)
+        for i, xs in enumerate(base_ms)
+        if xs and not stable(xs)
+    ]
+    trial.meta["baseline_stable"] = not unstable
+    trial.meta["unstable_shapes"] = unstable
     trial.meta["rounds"] = len(speedups)
 
     full = passed == len(task.cases)

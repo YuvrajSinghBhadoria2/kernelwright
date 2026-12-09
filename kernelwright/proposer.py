@@ -39,11 +39,33 @@ Rules:
 - Import only torch and triton.
 - The kernel must be correct for every shape listed, including the odd ones.
 - Do not special-case a shape with a Python branch unless the branch is exact.
-- Prefer changes with a clear mechanism (vector width, block size, num_warps,
-  avoiding a second pass, fusing the epilogue). No speculative rewrites."""
+- Start the file with a comment `# WHY: <one sentence>` naming the mechanism you
+  changed and the shape you expect it to help.
+- Returning the current kernel with renames, reordered expressions or extra
+  comments is a failed attempt: the harness measures it at 1.00x and rejects it.
+
+Mechanisms that actually move these kernels on a T4 - pick ONE and commit to it:
+- launch geometry: size BLOCK so each thread handles 4-16 elements, and set
+  num_warps to 4 or 8. One program per row is often wrong when rows are short.
+- autotune: wrap the kernel in
+  `@triton.autotune(configs=[triton.Config({"BLOCK": b}, num_warps=w) ...], key=["n"])`
+  and delete the hand-picked constants. The harness benchmarks inside warmup,
+  so tuning is free at measurement time.
+- grid shape: when the row count is small the grid under-fills the 40 SMs; make
+  the grid 1-D over the whole tensor instead of one program per row.
+- memory traffic: remove a second pass over the data, or drop an fp32 upcast
+  that forces an extra temporary.
+- vectorisation: load several contiguous elements per thread (BLOCK = 4 *
+  threads) so loads coalesce into 128-bit transactions."""
 
 
-def build_prompt(task: Task, history: Sequence[Trial], budget: Budget) -> str:
+def build_prompt(
+    task: Task,
+    history: Sequence[Trial],
+    budget: Budget,
+    variant: int = 0,
+    variants: int = 1,
+) -> str:
     shapes = "\n".join(
         f"  - shape={tuple(c.shape)} dtype={c.dtype} atol={c.atol} rtol={c.rtol}"
         for c in task.cases
@@ -79,6 +101,11 @@ def build_prompt(task: Task, history: Sequence[Trial], budget: Budget) -> str:
         f"Produce a kernel that is correct on every shape and at least "
         f"{budget.min_speedup:.2f}x faster than the current one."
     )
+    if variants > 1:
+        parts.append(
+            f"This is attempt {variant + 1} of {variants}. Use a mechanism the "
+            f"previous attempts in this generation did not use."
+        )
     parts.append(RULES)
     return "\n\n".join(parts)
 
@@ -171,9 +198,9 @@ class LLMProposer:
         return extract_code(text)
 
     def propose(self, task: Task, history: Sequence[Trial], k: int, budget: Budget) -> list[str]:
-        prompt = build_prompt(task, history, budget)
         out = []
         for i in range(k):
+            prompt = build_prompt(task, history, budget, variant=i, variants=k)
             code = self._one(prompt, seed=budget.seed + i)
             if code:
                 out.append(code)
@@ -229,12 +256,13 @@ class TransformersProposer:
     def propose(self, task: Task, history: Sequence[Trial], k: int, budget: Budget) -> list[str]:
         import torch
 
-        prompt = build_prompt(task, history, budget)
-        messages = [{"role": "user", "content": prompt}]
-        text = self.tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        ids = self.tok(text, return_tensors="pt").to(self.model.device)
+        messages = [{"role": "user", "content": ""}]
         out: list[str] = []
-        for _ in range(k):
+        for i in range(k):
+            prompt = build_prompt(task, history, budget, variant=i, variants=k)
+            messages[0]["content"] = prompt
+            text = self.tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            ids = self.tok(text, return_tensors="pt").to(self.model.device)
             with torch.no_grad():
                 gen = self.model.generate(
                     **ids,

@@ -22,6 +22,17 @@ class TestBuildPrompt(unittest.TestCase):
         self.assertIn("(17, 1000)", prompt)
         self.assertIn("`demo`", prompt)
 
+    def test_asks_for_a_mechanism_not_a_rename(self):
+        prompt = build_prompt(TASK, [], Budget())
+        self.assertIn("# WHY:", prompt)
+        self.assertIn("autotune", prompt)
+        self.assertIn("1.00x", prompt)
+
+    def test_variants_are_told_to_differ(self):
+        prompt = build_prompt(TASK, [], Budget(), variant=1, variants=3)
+        self.assertIn("attempt 2 of 3", prompt)
+        self.assertNotIn("attempt 2 of 3", build_prompt(TASK, [], Budget()))
+
     def test_carries_the_verbatim_error(self):
         bad = Trial(
             task_id="demo",

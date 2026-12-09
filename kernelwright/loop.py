@@ -118,6 +118,10 @@ def run(
             continue
 
         history: list[Trial] = [t for t in all_trials if t.task_id == task.id]
+        # A copy of the baseline - or of an earlier attempt - costs a full GPU
+        # trial and teaches the loop nothing, so it never reaches the gate.
+        seen: set[str] = {task.baseline_sha}
+        seen.update(t.src_sha for t in history if t.src)
 
         for generation in range(budget.max_generations):
             if time.time() >= deadline:
@@ -143,6 +147,14 @@ def run(
                 )
                 if _key(trial) in done:
                     continue
+                if trial.src_sha in seen:
+                    if verbose:
+                        print(
+                            f"[{task.id} g{generation} c{index}] skip: "
+                            f"identical to the baseline or an earlier attempt"
+                        )
+                    continue
+                seen.add(trial.src_sha)
 
                 trial = run_trial(executor, task, baseline, src, generation, index, budget)
                 all_trials.append(trial)

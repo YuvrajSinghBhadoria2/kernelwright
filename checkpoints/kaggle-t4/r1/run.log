@@ -1,0 +1,42 @@
+log -> /kaggle/working/run.log
+$ git clone --depth 80 https://github.com/YuvrajSinghBhadoria2/kernelwright.git /kaggle/working/kernelwright
+head: cb647a2 fix: compare a candidate against the same inputs its output came from
+$ /usr/bin/python3 -m pip install -q -U bitsandbytes
+transformers 5.20.2 · accelerate 1.15.0
+bitsandbytes 0.50.2
+torch 2.11.0+cu130 · triton 3.6.0
+cuda:0 Tesla T4 14.6 GiB sm_75 cores 40
+cuda:1 Tesla T4 14.6 GiB sm_75 cores 40
+| task | compiles | correct | timing | ms | note |
+|---|---|---|---|---|---|
+| rmsnorm | yes | 4/4 | NOISY | 0.0185 | timings drift beyond 10% on [(16, 4096)]; a speedup measured there is noise |
+| silu_mul | yes | 3/3 | stable | 0.0323 |  |
+| softmax_rows | yes | 3/3 | stable | 0.0512 |  |
+
+2/3 usable: ['silu_mul', 'softmax_rows']
+no GH_TOKEN secret; checkpoints stay in /kaggle/working only: ImportError
+autopush: off
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[silu_mul g0 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g0 c1] slow 0.999x (0.993-1.000) correct=3/3
+[softmax_rows g0 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g0 c1] slow 1.007x (0.980-1.010) correct=3/3
+# kernelwright run
+
+- executor: `triton`  ·  proposer: `transformers`
+- generations: 1  ·  candidates/gen: 2  ·  bench rounds: 5
+- wall clock: 1.6 min  ·  trials: 4  ·  accepted: 0
+
+
+## Per task
+
+| task | best speedup | 95% CI | correct | gen | status |
+|---|---|---|---|---|---|
+| silu_mul | 0.999x | 0.993–1.000 | 3/3 | 0 | accepted |
+| softmax_rows | 1.007x | 0.980–1.010 | 3/3 | 0 | accepted |
+
+## Why candidates were rejected
+
+- `mismatch`: 2
+- `slow`: 2
+

@@ -56,7 +56,7 @@ def check(executor: Executor, task: Task, budget: Budget) -> SmokeRow:
 
     # Stability is per shape: mixing a 0.008 ms row with a 1.3 ms row and calling
     # the IQR "noise" would condemn every task with mixed shapes.
-    reps = max(3, budget.bench_rounds)
+    reps = max(5, budget.bench_rounds)
     per_case: list[float] = []
     unstable: list[tuple[int, ...]] = []
     for case in task.cases:
