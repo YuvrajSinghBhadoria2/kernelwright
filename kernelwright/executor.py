@@ -148,7 +148,7 @@ class TritonExecutor:
 
         self.device = device
         self.workdir = workdir
-        self._refs: dict[str, Any] = {}
+        self._inputs: dict[tuple, tuple] = {}
 
     def _torch(self):
         import torch
@@ -158,23 +158,22 @@ class TritonExecutor:
     def compile(self, src: str, entry: str) -> Compiled:
         return Compiled(src=src, fn=import_source(src, entry, self.workdir))
 
-    def _inputs(self, task: Task, case: Case):
+    def inputs(self, task: Task, case: Case):
         from . import references
 
-        spec = references.get(task.id)
-        return spec.make_inputs(case.shape, case.dtype, self.device)
+        return references.get_inputs(task.id, case, self.device, self._inputs)
 
     def outputs(self, compiled: Compiled, task: Task, case: Case) -> list[Any]:
         from . import references
 
         spec = references.get(task.id)
-        return [spec.call(compiled.fn, self._inputs(task, case))]
+        return [spec.call(compiled.fn, self.inputs(task, case))]
 
     def reference_outputs(self, task: Task, case: Case) -> list[Any]:
         from . import references
 
         spec = references.get(task.id)
-        return [spec.ref(self._inputs(task, case))]
+        return [spec.ref(self.inputs(task, case))]
 
     def bench(self, compiled: Compiled, task: Task, case: Case, warmup_ms: int, rep_ms: int) -> float:
         import triton
@@ -182,7 +181,7 @@ class TritonExecutor:
         from . import references
 
         spec = references.get(task.id)
-        args = self._inputs(task, case)
+        args = self.inputs(task, case)
         fn = compiled.fn
         return float(
             triton.testing.do_bench(
@@ -201,8 +200,10 @@ class TritonExecutor:
         try:
             torch.testing.assert_close(g.float(), w.float(), atol=case.atol, rtol=case.rtol)
         except AssertionError as exc:
-            first = str(exc).strip().splitlines()[0]
-            return False, first[:300]
+            # The headline is always "Tensor-likes are not close!"; the next few
+            # lines carry the magnitudes the next prompt needs.
+            lines = [ln.strip() for ln in str(exc).splitlines() if ln.strip()]
+            return False, " | ".join(lines[1:5])[:300] or "values differ"
         return True, ""
 
 

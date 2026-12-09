@@ -16,6 +16,13 @@ def task(baseline_src, cases=(Case(shape=(8,)), Case(shape=(3,)))):
     )
 
 
+class ScaleExecutor(FakeExecutor):
+    """Constant per shape, but two shapes two orders of magnitude apart."""
+
+    def bench(self, compiled, task, case, warmup_ms, rep_ms):
+        return 0.001 if case.shape == (8,) else 1.0
+
+
 class TestSmoke(unittest.TestCase):
     def test_good_baseline_passes(self):
         row = smoke.check(FakeExecutor(), task("SPEED=1.0\n"), Budget(bench_rounds=4))
@@ -40,6 +47,14 @@ class TestSmoke(unittest.TestCase):
     def test_task_with_no_shapes_is_not_ok(self):
         row = smoke.check(FakeExecutor(), task("SPEED=1.0\n", cases=()), Budget())
         self.assertFalse(row.ok)
+
+    def test_mixed_shape_magnitudes_are_not_noise(self):
+        # The old check took the IQR across shapes, so a 0.001 ms row next to a
+        # 1.0 ms row was always "NOISY" and every real task got condemned.
+        row = smoke.check(ScaleExecutor(), task("SPEED=1.0\n"), Budget(bench_rounds=3))
+        self.assertTrue(row.stable)
+        self.assertTrue(row.ok)
+        self.assertAlmostEqual(row.ms, 1.0)
 
     def test_markdown_marks_failures_loudly(self):
         rows = [

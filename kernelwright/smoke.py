@@ -54,18 +54,31 @@ def check(executor: Executor, task: Task, budget: Budget) -> SmokeRow:
     if first_error:
         row.errors.append(f"correctness: {first_error}")
 
-    timings: list[float] = []
+    # Stability is per shape: mixing a 0.008 ms row with a 1.3 ms row and calling
+    # the IQR "noise" would condemn every task with mixed shapes.
+    reps = max(3, budget.bench_rounds)
+    per_case: list[float] = []
+    unstable: list[tuple[int, ...]] = []
     for case in task.cases:
-        try:
-            timings.append(executor.bench(compiled, task, case, budget.warmup_ms, budget.rep_ms))
-        except Exception as exc:  # noqa: BLE001
-            row.errors.append(f"bench {tuple(case.shape)}: {type(exc).__name__}: {exc}")
-    if timings:
-        row.ms = median(timings)
-        row.stable = stable(timings)
-        if not row.stable:
+        samples: list[float] = []
+        for _ in range(reps):
+            try:
+                samples.append(executor.bench(compiled, task, case, budget.warmup_ms, budget.rep_ms))
+            except Exception as exc:  # noqa: BLE001
+                row.errors.append(f"bench {tuple(case.shape)}: {type(exc).__name__}: {exc}")
+                break
+        if not samples:
+            continue
+        per_case.append(median(samples))
+        if not stable(samples):
+            unstable.append(tuple(case.shape))
+
+    if per_case:
+        row.ms = max(per_case)
+        row.stable = not unstable
+        if unstable:
             row.errors.append(
-                "timings drift beyond 10% IQR/median; a speedup measured here is noise"
+                f"timings drift beyond 10% on {unstable}; a speedup measured there is noise"
             )
     return row
 

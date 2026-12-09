@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from .types import Case
+
 
 @dataclass(frozen=True)
 class Spec:
@@ -96,6 +98,19 @@ _SPECS: dict[str, Spec] = {
     "silu_mul": Spec(_silu_mul_inputs, _silu_mul_ref, _silu_mul_call),
     "softmax_rows": Spec(_softmax_inputs, _softmax_ref, _softmax_call),
 }
+
+
+def get_inputs(task_id: str, case: Case, device: str, cache: dict[tuple, tuple]) -> tuple:
+    """The one place inputs are made, so every consumer sees the same tensors.
+
+    Correctness is a comparison: `outputs()` and `reference_outputs()` must run
+    on identical data. Making fresh random inputs per call silently makes every
+    candidate wrong, which looks exactly like a bad proposer.
+    """
+    key = (task_id, tuple(case.shape), case.dtype, device)
+    if key not in cache:
+        cache[key] = get(task_id).make_inputs(tuple(case.shape), case.dtype, device)
+    return cache[key]
 
 
 def get(task_id: str) -> Spec:
