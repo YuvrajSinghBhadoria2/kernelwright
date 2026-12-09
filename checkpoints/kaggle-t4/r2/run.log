@@ -1,0 +1,112 @@
+log -> /kaggle/working/run.log
+$ git clone --depth 80 https://github.com/YuvrajSinghBhadoria2/kernelwright.git /kaggle/working/kernelwright
+head: 61680f0 feat: make the proposer change a mechanism, not a paraphrase
+$ /usr/bin/python3 -m pip install -q -U bitsandbytes
+transformers 5.20.2 · accelerate 1.15.0
+bitsandbytes 0.50.2
+torch 2.11.0+cu130 · triton 3.6.0
+cuda:0 Tesla T4 14.6 GiB sm_75 cores 40
+cuda:1 Tesla T4 14.6 GiB sm_75 cores 40
+| task | compiles | correct | timing | ms | note |
+|---|---|---|---|---|---|
+| rmsnorm | yes | 4/4 | stable | 0.0187 |  |
+| silu_mul | yes | 3/3 | stable | 0.0324 |  |
+| softmax_rows | yes | 3/3 | stable | 0.0512 |  |
+
+3/3 usable: ['rmsnorm', 'silu_mul', 'softmax_rows']
+no GH_TOKEN secret; checkpoints stay in /kaggle/working only: ImportError
+autopush: off
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+[rmsnorm g0 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g0 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g0 c2] compile 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g1 c2] compile 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g2 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c0] compile 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g3 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c1] compile 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g4 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c0] compile 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c1] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g5 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c1] compile 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g6 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c0] mismatch 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c1] compile 0.000x (0.000-0.000) correct=0/4
+[rmsnorm g7 c2] mismatch 0.000x (0.000-0.000) correct=0/4
+[silu_mul g0 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g0 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g0 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g1 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g1 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g1 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g2 c0] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g2 c1] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g2 c2] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g3 c0] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g3 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g3 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g4 c0] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g4 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g4 c2] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g5 c0] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g5 c1] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g5 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g6 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g6 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[silu_mul g6 c2] slow 1.000x (0.989-1.002) correct=3/3
+[silu_mul g7 c0] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g7 c1] compile 0.000x (0.000-0.000) correct=0/3
+[silu_mul g7 c2] compile 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g0 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g0 c1] compile 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g0 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g1 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g1 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g1 c2] compile 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g2 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g2 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g2 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g3 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g3 c1] mismatch 0.481x (0.324-0.650) correct=2/3
+[softmax_rows g3 c2] compile 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g4 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g4 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g4 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g5 c0] slow 1.009x (0.999-1.559) correct=3/3
+[softmax_rows g5 c1] compile 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g5 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g6 c0] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g6 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g6 c2] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g7 c0] slow 1.030x (0.975-1.554) correct=3/3
+[softmax_rows g7 c1] mismatch 0.000x (0.000-0.000) correct=0/3
+[softmax_rows g7 c2] compile 0.000x (0.000-0.000) correct=0/3
+# kernelwright run
+
+- executor: `triton`  ·  proposer: `transformers`
+- generations: 8  ·  candidates/gen: 3  ·  bench rounds: 5
+- wall clock: 38.7 min  ·  trials: 72  ·  accepted: 0
+
+
+## Per task
+
+| task | best speedup | 95% CI | correct | gen | status |
+|---|---|---|---|---|---|
+| rmsnorm | – | – | – | – | no accepted candidate |
+| silu_mul | 1.000x | 0.989–1.002 | 3/3 | 6 | accepted |
+| softmax_rows | 1.030x | 0.975–1.554 | 3/3 | 7 | accepted |
+
+## Why candidates were rejected
+
+- `mismatch`: 46
+- `compile`: 23
+- `slow`: 3
+

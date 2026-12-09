@@ -105,7 +105,7 @@ MODEL = "Qwen/Qwen2.5-Coder-7B-Instruct"
 # A run directory per proposer revision: r1 was the first prompt (4 trials, 0
 # accepted). Bump this whenever the prompt changes, or `--resume` will skip the
 # indices the old prompt already used.
-RUN = "r2"
+RUN = "r3"
 
 
 def sh(*cmd, **kw):

@@ -34,9 +34,12 @@ Target GPU: NVIDIA Tesla T4 (sm_75, Turing). Hard constraints:
 
 RULES = """\
 Rules:
+- The file starts with these lines, verbatim:
+  `import torch`
+  `import triton`
+  `import triton.language as tl`
 - Emit one fenced ```python block and nothing else.
 - Keep the entry-point function name and signature exactly as in the baseline.
-- Import only torch and triton.
 - The kernel must be correct for every shape listed, including the odd ones.
 - Do not special-case a shape with a Python branch unless the branch is exact.
 - Start the file with a comment `# WHY: <one sentence>` naming the mechanism you
@@ -47,10 +50,23 @@ Rules:
 Mechanisms that actually move these kernels on a T4 - pick ONE and commit to it:
 - launch geometry: size BLOCK so each thread handles 4-16 elements, and set
   num_warps to 4 or 8. One program per row is often wrong when rows are short.
-- autotune: wrap the kernel in
-  `@triton.autotune(configs=[triton.Config({"BLOCK": b}, num_warps=w) ...], key=["n"])`
-  and delete the hand-picked constants. The harness benchmarks inside warmup,
-  so tuning is free at measurement time.
+- autotune. This is the highest-value change and it has exactly one correct
+  shape, so copy it exactly:
+  ```
+  @triton.autotune(
+      configs=[triton.Config({"BLOCK": b}, num_warps=w)
+               for b in (256, 512, 1024, 2048) for w in (4, 8)],
+      key=["n"],
+  )
+  @triton.jit
+  def _kernel_fast(G, U, O, n, BLOCK: tl.constexpr):
+      ...
+  ```
+  `@triton.autotune` goes ABOVE `@triton.jit`, never below it and never as
+  `triton.jit(...).autotune(...)`. Because BLOCK is now a meta-parameter, the
+  call site must NOT pass `BLOCK=` or `num_warps=`:
+  `_kernel_fast[lambda meta: (triton.cdiv(n, meta["BLOCK"]),)](g, u, out, n)`
+  Passing BLOCK as well raises `Conflicting meta-parameters: BLOCK`.
 - grid shape: when the row count is small the grid under-fills the 40 SMs; make
   the grid 1-D over the whole tensor instead of one program per row.
 - memory traffic: remove a second pass over the data, or drop an fp32 upcast
@@ -90,6 +106,16 @@ def build_prompt(
                 f" speedup={t.speedup:.3f} correct={t.shapes_passed}/{t.shapes_total}"
                 + (f" :: {detail}" if detail else "")
             )
+            shape_ok = t.meta.get("shape_ok") or []
+            shapes = t.meta.get("shapes") or []
+            failed = [str(tuple(s)) for s, ok in zip(shapes, shape_ok) if not ok]
+            if shape_ok and failed and not all(shape_ok):
+                parts.append(f"    wrong on: {', '.join(failed)}")
+                parts.append(
+                    "    the shapes that passed are not the problem: fix the mask, "
+                    "the last partial block, or the non-power-of-two width "
+                    "for the shapes listed above"
+                )
         best = max((t for t in history if t.ok), key=lambda t: t.speedup, default=None)
         if best is not None:
             parts.append(
@@ -219,7 +245,7 @@ class TransformersProposer:
         self,
         model_id: str = "Qwen/Qwen2.5-Coder-7B-Instruct",
         temperature: float = 0.8,
-        max_new_tokens: int = 1600,
+        max_new_tokens: int = 2200,
         device: str | None = None,
     ) -> None:
         import torch

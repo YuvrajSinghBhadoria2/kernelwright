@@ -1,0 +1,50 @@
+# WHY: Autotuning the BLOCK size to optimize performance on the NVIDIA Tesla T4 GPU.
+
+import torch
+import triton
+import triton.language as tl
+
+
+@triton.autotune(
+    configs=[
+        triton.Config({"BLOCK": 128}, num_warps=8),
+        triton.Config({"BLOCK": 256}, num_warps=8),
+        triton.Config({"BLOCK": 512}, num_warps=8),
+        triton.Config({"BLOCK": 1024}, num_warps=8),
+    ],
+    key=["n"]
+)
+@triton.jit
+def _softmax_kernel(X, Y, stride, N, BLOCK: tl.constexpr):
+    row = tl.program_id(0)
+    x_row = X + row * stride
+    y_row = Y + row * stride
+    cols = tl.arange(0, BLOCK)
+    n_blocks = tl.cdiv(N, BLOCK)
+
+    x = tl.load(x_row + cols, mask=cols < N, other=float("-inf"))
+    m = tl.max(x, axis=0)
+    for b in range(1, n_blocks):
+        offs = b * BLOCK + cols
+        x = tl.load(x_row + offs, mask=offs < N, other=float("-inf"))
+        m = tl.maximum(m, tl.max(x, axis=0))
+
+    s = 0.0
+    for b in range(0, n_blocks):
+        offs = b * BLOCK + cols
+        x = tl.load(x_row + offs, mask=offs < N, other=float("-inf"))
+        s += tl.sum(tl.exp(x - m), axis=0)
+
+    for b in range(0, n_blocks):
+        offs = b * BLOCK + cols
+        x = tl.load(x_row + offs, mask=offs < N, other=float("-inf"))
+        y = tl.exp(x - m) / s
+        tl.store(y_row + offs, y.to(Y.dtype.element_ty), mask=offs < N)
+
+
+def softmax_rows(x: torch.Tensor) -> torch.Tensor:
+    rows, n = x.shape
+    y = torch.empty_like(x)
+    block = min(1024, triton.next_power_of_2(n))
+    _softmax_kernel[(rows,)](x, y, x.stride(0), n, BLOCK=block, num_warps=8)
+    return y

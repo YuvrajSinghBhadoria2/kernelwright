@@ -86,6 +86,8 @@ def run_trial(
 
     passed, first_error, shapes_ok = _first_failure(executor, compiled, task, budget)
     trial.shapes_passed = passed
+    trial.meta["shape_ok"] = shapes_ok
+    trial.meta["shapes"] = [list(c.shape) for c in task.cases]
     if passed == 0:
         trial.error_kind = "mismatch"
         trial.error = first_error or "no case produced a comparable output"

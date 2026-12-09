@@ -1,0 +1,71 @@
+{
+  "executor": "triton",
+  "proposer": "transformers",
+  "seconds": 2319.7,
+  "stopped_early": false,
+  "budget": {
+    "max_generations": 8,
+    "candidates_per_generation": 3,
+    "bench_rounds": 5,
+    "warmup_ms": 25,
+    "rep_ms": 100,
+    "min_speedup": 1.05,
+    "require_ci": true,
+    "seed": 0,
+    "max_minutes": 300
+  },
+  "accepted": 0,
+  "rejected_by_kind": {
+    "mismatch": 46,
+    "compile": 23,
+    "slow": 3
+  },
+  "frontier": {
+    "silu_mul": [
+      {
+        "task_id": "silu_mul",
+        "generation": 6,
+        "candidate": 2,
+        "src_sha": "6c9f368b5d32",
+        "ok": false,
+        "error_kind": "slow",
+        "error": "speedup 1.000 (95% CI 0.989-1.002) < 1.05",
+        "speedup": 1.0,
+        "speedup_lo": 0.9892,
+        "speedup_hi": 1.0025,
+        "ms_candidate": 0.004384,
+        "ms_baseline": 0.00424,
+        "shapes_passed": 3,
+        "shapes_total": 3,
+        "meta": {
+          "baseline_stable": true,
+          "unstable_shapes": [],
+          "rounds": 15
+        }
+      }
+    ],
+    "softmax_rows": [
+      {
+        "task_id": "softmax_rows",
+        "generation": 7,
+        "candidate": 0,
+        "src_sha": "a46f1ddd9ce1",
+        "ok": false,
+        "error_kind": "slow",
+        "error": "speedup 1.030 (95% CI 0.975-1.554) < 1.05",
+        "speedup": 1.0296,
+        "speedup_lo": 0.9748,
+        "speedup_hi": 1.5542,
+        "ms_candidate": 0.006784,
+        "ms_baseline": 0.007024,
+        "shapes_passed": 3,
+        "shapes_total": 3,
+        "meta": {
+          "baseline_stable": true,
+          "unstable_shapes": [],
+          "rounds": 15
+        }
+      }
+    ]
+  }
+}

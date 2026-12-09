@@ -28,6 +28,34 @@ class TestBuildPrompt(unittest.TestCase):
         self.assertIn("autotune", prompt)
         self.assertIn("1.00x", prompt)
 
+    def test_autotune_instruction_is_copyable_and_complete(self):
+        # The first two runs died on this instruction: the model kept BLOCK= at
+        # the call site (Conflicting meta-parameters) and stacked the decorators
+        # the wrong way ('function' object has no attribute 'arg_names').
+        prompt = build_prompt(TASK, [], Budget())
+        self.assertIn("@triton.autotune(", prompt)
+        self.assertIn("goes ABOVE `@triton.jit`", prompt)
+        self.assertIn('meta["BLOCK"]', prompt)
+        self.assertIn("Conflicting meta-parameters", prompt)
+        self.assertIn("must NOT pass", prompt)
+
+    def test_named_shapes_the_candidate_got_wrong(self):
+        bad = Trial(
+            task_id="demo",
+            generation=0,
+            candidate=1,
+            src="x",
+            ok=False,
+            error_kind="mismatch",
+            error="Mismatched elements: 3 / 3072",
+            shapes_passed=1,
+            shapes_total=2,
+            meta={"shape_ok": [True, False], "shapes": [[16, 4096], [17, 1000]]},
+        )
+        prompt = build_prompt(TASK, [bad], Budget())
+        self.assertIn("wrong on: (17, 1000)", prompt)
+        self.assertNotIn("wrong on: (16, 4096)", prompt)
+
     def test_variants_are_told_to_differ(self):
         prompt = build_prompt(TASK, [], Budget(), variant=1, variants=3)
         self.assertIn("attempt 2 of 3", prompt)
