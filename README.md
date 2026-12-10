@@ -74,13 +74,20 @@ What that run actually showed, which is more interesting than the number:
   a search problem. All four runs are kept: [`r1`](checkpoints/kaggle-t4/r1),
   [`r2`](checkpoints/kaggle-t4/r2), [`r3`](checkpoints/kaggle-t4/r3),
   [`r4`](checkpoints/kaggle-t4/r4).
-- **The harness accepted a kernel that never wrote its output.** In `r4` two
-  candidates scored 3.06× on the 1M shape. They autotune `BLOCK` but keep
+- **The harness accepted a kernel that never wrote its output — twice.** In `r4`
+  two candidates scored 3.06× on the 1M shape. They autotune `BLOCK` but keep
   `cdiv(n, 1024)` for the grid, so when the tuner picks 256 only a quarter of the
   tensor is written — and `torch.empty_like` returned a block the baseline had
-  just filled with the right answer. Outputs are now poisoned with NaN before
-  every candidate call, and the prompt forbids a stale grid. The gate is only as
-  good as what feeds it.
+  just filled with the right answer.
+
+  The first fix pre-filled free blocks with NaN and trusted the caching
+  allocator to hand one to the candidate. An audit on the T4 showed it did not:
+  the same kernel scored **3.01× again** while passing correctness
+  ([`r4/AUDIT-poison-reuse.md`](checkpoints/kaggle-t4/r4/AUDIT-poison-reuse.md)).
+  The guard now poisons the allocation itself, so the allocator is out of the
+  argument: a kernel that leaves a hole cannot be compared as correct. The gate
+  is only as good as what feeds it, and the audit is how a claim earns the word
+  "measured".
 
 ## Design
 

@@ -11,6 +11,7 @@ import importlib.util
 import sys
 import tempfile
 import traceback
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -137,24 +138,45 @@ def import_source(src: str, entry: str, directory: Path | None = None) -> Any:
     return fn
 
 
-def poison(torch_mod: Any, like: Any, value: float = float("nan"), count: int = 3) -> None:
-    """Fill ``count`` buffers the size of ``like`` with NaN, then drop them.
+@contextmanager
+def poisoned_allocation(torch_mod: Any):
+    """Make every buffer a candidate allocates start as NaN.
 
-    CUDA's caching allocator reuses freed blocks of the same size, so a
-    candidate that allocates with ``torch.empty_like`` and then fails to write
-    part of its output can read whatever the *previous* kernel left there. On
-    run r4 that produced a false pass: a kernel whose grid under-covered the
-    tensor scored 3.04x while its unwritten span still held the baseline's own
-    correct answer. NaN makes the hole visible — ``close_enough`` reports
-    "non-finite output".
+    The first version of this guard pre-filled free blocks and trusted the
+    caching allocator to hand them to the candidate. On a T4 it did not: the
+    r4 audit re-scored the quarter-coverage kernel at 3.01x with a passing
+    correctness check, because ``torch.empty_like`` returned memory that still
+    held the baseline's correct answer.
 
-    A correct kernel overwrites every element the reference compares, so this
-    can never fail one.
+    Poisoning the allocation itself removes the allocator from the argument. A
+    candidate that writes every element it is compared on overwrites the NaN;
+    one that leaves a hole cannot be compared as correct.
     """
-    buf = None
-    for _ in range(count):
-        buf = torch_mod.full_like(like, value)
-    del buf
+    saved: dict[str, Any] = {}
+
+    def wrap(fn):
+        def inner(*args, **kwargs):
+            out = fn(*args, **kwargs)
+            try:
+                if out.is_floating_point():
+                    out.fill_(float("nan"))
+                else:
+                    out.fill_(0)
+            except Exception:  # noqa: BLE001 - exotic tensor types are not ours to police
+                pass
+            return out
+
+        return inner
+
+    for name in ("empty", "empty_like", "empty_strided"):
+        if hasattr(torch_mod, name):
+            saved[name] = getattr(torch_mod, name)
+            setattr(torch_mod, name, wrap(saved[name]))
+    try:
+        yield torch_mod
+    finally:
+        for name, fn in saved.items():
+            setattr(torch_mod, name, fn)
 
 
 class TritonExecutor:
@@ -188,8 +210,8 @@ class TritonExecutor:
 
         spec = references.get(task.id)
         args = self.inputs(task, case)
-        poison(self._torch(), args[0])
-        return [spec.call(compiled.fn, args)]
+        with poisoned_allocation(self._torch()):
+            return [spec.call(compiled.fn, args)]
 
     def reference_outputs(self, task: Task, case: Case) -> list[Any]:
         from . import references

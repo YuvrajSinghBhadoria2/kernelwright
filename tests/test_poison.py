@@ -1,46 +1,91 @@
 import unittest
 
-from kernelwright.executor import poison
+from kernelwright.executor import poisoned_allocation
+
+
+class _StubTensor:
+    def __init__(self, floating=True):
+        self.floating = floating
+        self.filled = None
+
+    def is_floating_point(self):
+        return self.floating
+
+    def fill_(self, value):
+        self.filled = value
 
 
 class _StubTorch:
-    """Records full_like calls; enough to pin the contract without torch."""
+    """Enough of torch to pin the contract, without importing it.
 
-    def __init__(self):
-        self.calls = []
-
-    def full_like(self, like, value):
-        self.calls.append((like, value))
-        return ("buffer", len(self.calls))
-
-
-class TestPoison(unittest.TestCase):
-    """The bug this pins, found in run r4.
-
-    A candidate autotuned BLOCK but kept `cdiv(n, 1024)` for the grid. When the
-    tuner picked BLOCK=256 the grid covered a quarter of the tensor, yet the
-    candidate passed correctness at 3.04x: torch.empty_like returned a block the
-    baseline had just filled with the right answer, so the unwritten span held
-    correct values. Filling that block with NaN first makes the hole visible.
+    empty_like stands in for the candidate's ``out = torch.empty_like(g)``.
     """
 
-    def test_fills_the_same_shape_three_times(self):
-        torch = _StubTorch()
-        like = object()
-        poison(torch, like)
-        self.assertEqual(len(torch.calls), 3)
-        self.assertTrue(all(c[0] is like for c in torch.calls))
+    def __init__(self, floating=True):
+        self.floating = floating
+        self.allocated = []
 
-    def test_the_sentinel_is_nan(self):
-        torch = _StubTorch()
-        poison(torch, object())
-        for _, value in torch.calls:
-            self.assertNotEqual(value, value)  # NaN is never equal to itself
+    def empty_like(self, like, **kwargs):
+        out = _StubTensor(self.floating)
+        self.allocated.append(out)
+        return out
 
-    def test_count_is_adjustable(self):
+    def empty(self, *size, **kwargs):
+        out = _StubTensor(self.floating)
+        self.allocated.append(out)
+        return out
+
+    def empty_strided(self, size, stride, **kwargs):
+        out = _StubTensor(self.floating)
+        self.allocated.append(out)
+        return out
+
+
+class TestPoisonedAllocation(unittest.TestCase):
+    """The second version of the false-pass guard, after the first one failed.
+
+    r4's first guard pre-filled free blocks and trusted the caching allocator to
+    reuse them. The v10 audit re-scored the quarter-coverage kernel at 3.01x
+    with a passing check, so the reuse assumption was wrong. This pins the
+    behaviour that works: whatever the candidate allocates is already NaN.
+    """
+
+    def test_allocations_inside_the_context_are_nan_filled(self):
         torch = _StubTorch()
-        poison(torch, object(), count=1)
-        self.assertEqual(len(torch.calls), 1)
+        with poisoned_allocation(torch):
+            out = torch.empty_like(object())
+        self.assertNotEqual(out.filled, out.filled)  # NaN is never equal to itself
+
+    def test_integer_buffers_get_zero_not_nan(self):
+        torch = _StubTorch(floating=False)
+        with poisoned_allocation(torch):
+            out = torch.empty_like(object())
+        self.assertEqual(out.filled, 0)
+
+    def test_every_allocation_entry_point_is_covered(self):
+        torch = _StubTorch()
+        with poisoned_allocation(torch):
+            torch.empty(4)
+            torch.empty_like(object())
+            torch.empty_strided((2, 2), (2, 1))
+        self.assertEqual(len(torch.allocated), 3)
+        for out in torch.allocated:
+            self.assertNotEqual(out.filled, out.filled)
+
+    def test_the_originals_are_restored_afterwards(self):
+        torch = _StubTorch()
+        before = torch.empty_like
+        with poisoned_allocation(torch):
+            self.assertIsNot(torch.empty_like, before)
+        self.assertEqual(torch.empty_like.__name__, before.__name__)
+
+    def test_a_raising_candidate_still_restores_torch(self):
+        torch = _StubTorch()
+        before = torch.empty_like
+        with self.assertRaises(RuntimeError):
+            with poisoned_allocation(torch):
+                raise RuntimeError("kernel blew up")
+        self.assertEqual(torch.empty_like.__name__, before.__name__)
 
 
 if __name__ == "__main__":

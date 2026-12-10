@@ -108,11 +108,17 @@ SUBTITLE = "Qwen2.5-Coder-7B-Instruct 4-bit · 1× Tesla T4 · free Kaggle tier"
 # indices the old prompt already used.
 RUN = "r4"
 
-# Set this to a committed candidate's path to re-measure it and stop:
-#   AUDIT = "checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py"
-# Empty means run the search loop. The audit prints the per-shape table the
-# pooled 1.5x hides, which is the first thing a reviewer asks about.
-AUDIT = "checkpoints/kaggle-t4/r4/candidates/silu_mul/g004c002.py"
+# Candidates to re-measure instead of searching. Each entry's verdict is
+# written next to its run as AUDIT.md + audit.json, and that run's figures are
+# redrawn from the fresh measurement. Empty means run the search loop.
+#
+# Two arms, one queue wait: the r4 kernel must FAIL now that allocations are
+# poisoned (it scored 3.01x on a quarter-covered tensor), and the r3 softmax
+# kernel is the real win that has to survive the same harness change.
+AUDITS = [
+    "checkpoints/kaggle-t4/r4/candidates/silu_mul/g004c002.py",
+    "checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py",
+]
 AUDIT_ROUNDS = 9
 
 
@@ -200,10 +206,10 @@ if not usable:
         """
 ## 2. Optionally re-measure a claimed win
 
-Leave `AUDIT = ""` to search. Set it to a committed candidate's path to check
-whether a number in a report is still true: same baseline, same gate, 9
-interleaved rounds, then the per-shape table. This is the cheap run — no model
-load, about a minute of quota — and it writes `AUDIT.md` next to the run.
+Leave `AUDITS = []` to search. Each entry is a committed candidate to check
+against the same baseline and the same gate, 9 interleaved rounds, then the
+per-shape table. This is the cheap run — no model load — and it writes
+`AUDIT.md` + `audit.json` next to each run.
 """,
     ),
     cell(
