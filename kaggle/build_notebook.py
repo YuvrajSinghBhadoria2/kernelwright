@@ -216,40 +216,44 @@ per-shape table. This is the cheap run — no model load — and it writes
         CODE,
         """
 audited = False
+audit_verdicts = {}
 
-if AUDIT:
+if AUDITS:
     import json
 
     from kernelwright import audit as audit_mod
     from kernelwright import figures as figures_mod
 
-    src = ROOT / AUDIT
-    task_id = src.parent.name
-    task = next(t for t in tasks if t.id == task_id)
+    executor = TritonExecutor()
     abudget = Budget(bench_rounds=AUDIT_ROUNDS, min_speedup=MIN_SPEEDUP)
-    trial = audit_mod.audit(TritonExecutor(), task, src, abudget)
-    text = audit_mod.to_markdown(trial, task, abudget)
-    print(text)
+    for path in AUDITS:
+        src = ROOT / path
+        task_id = src.parent.name
+        task = next(t for t in tasks if t.id == task_id)
+        trial = audit_mod.audit(executor, task, src, abudget)
+        text = audit_mod.to_markdown(trial, task, abudget)
+        print(text)
 
-    run_dir = src.parents[2]
-    (run_dir / "AUDIT.md").write_text(text)
-    (run_dir / "audit.json").write_text(
-        json.dumps(audit_mod.to_json(trial, task, src, abudget), indent=1) + "\\n"
-    )
-    pathlib.Path("/kaggle/working/AUDIT.md").write_text(text)
-    print("wrote", run_dir / "AUDIT.md", "and", run_dir / "audit.json")
+        run_dir = src.parents[2]
+        (run_dir / "AUDIT.md").write_text(text)
+        data = audit_mod.to_json(trial, task, src, abudget)
+        (run_dir / "audit.json").write_text(json.dumps(data, indent=1) + "\\n")
+        audit_verdicts[src.name] = data["verdict"]
+        print("wrote", run_dir / "AUDIT.md", "and", run_dir / "audit.json")
 
-    # Re-draw the run's figures so panel (d) uses this re-measurement.
-    try:
-        for png in figures_mod.write_run(run_dir, subtitle=SUBTITLE):
-            print("figure:", png)
-        outdir = pathlib.Path("/kaggle/working/figures")
-        outdir.mkdir(parents=True, exist_ok=True)
-        for png in (run_dir / "figures").glob("*.png"):
-            (outdir / png.name).write_bytes(png.read_bytes())
-    except Exception as exc:  # noqa: BLE001
-        print("figures skipped:", type(exc).__name__, exc)
-    audited = True
+        # Re-draw the run's figures so panel (d) uses this re-measurement.
+        try:
+            for png in figures_mod.write_run(run_dir, subtitle=SUBTITLE):
+                print("figure:", png)
+            outdir = pathlib.Path("/kaggle/working/figures")
+            outdir.mkdir(parents=True, exist_ok=True)
+            for png in (run_dir / "figures").glob("*.png"):
+                (outdir / png.name).write_bytes(png.read_bytes())
+        except Exception as exc:  # noqa: BLE001
+            print("figures skipped:", type(exc).__name__, exc)
+        audited = True
+
+    print("audit verdicts:", audit_verdicts)
 """,
     ),
     cell(
@@ -324,8 +328,8 @@ def autopush(trial):
 
 # filled above by the hook
 if audited:
-    print("AUDIT was set: baseline was checked and one candidate re-measured.")
-    print("Clear AUDIT to run the search loop.")
+    print("AUDIT was set: baseline was checked and the listed candidates re-measured.")
+    print("Clear AUDITS to run the search loop.")
 else:
     device = "cuda:0" if torch.cuda.device_count() > 1 else None
     proposer = TransformersProposer(model_id=MODEL, device=device)

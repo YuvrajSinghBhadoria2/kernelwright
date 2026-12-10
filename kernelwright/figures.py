@@ -167,6 +167,15 @@ def invalid_shapes(run_dir: Path) -> set:
     }
 
 
+def invalid_row_ids(invalid: set | None) -> set:
+    """(task, generation, candidate) for every row with a withheld shape."""
+    return {(k[0], k[1], k[2]) for k in (invalid or set())}
+
+
+def _row_id(row: dict) -> tuple:
+    return (row["task_id"], row["generation"], row["candidate"])
+
+
 def invalid_reasons(run_dir: Path) -> list[dict]:
     path = Path(run_dir) / "invalid.json"
     if not path.exists():
@@ -362,10 +371,19 @@ def draw_search_curve(ax, rows, bar: float, invalid: set | None = None) -> None:
     _kicker(ax, "search  ·  every timed candidate")
 
 
-def draw_gate(ax, rows, bar: float) -> None:
-    """Each measured candidate as a 95% CI bar, sorted; the gate is the line."""
+def draw_gate(ax, rows, bar: float, invalid: set | None = None) -> None:
+    """Each measured candidate as a 95% CI bar, sorted; the gate is the line.
+
+    Rows with a withheld per-shape timing are dropped: their pooled interval was
+    computed over rounds that include a measurement of memory the kernel never
+    wrote, so plotting it would launder the bad number back in.
+    """
     _clean(ax)
-    points = [r for r in timed(rows) if r["speedup"] >= 0.85 and r["speedup_lo"] > 0]
+    spoiled = invalid_row_ids(invalid)
+    points = [
+        r for r in timed(rows)
+        if r["speedup"] >= 0.85 and r["speedup_lo"] > 0 and _row_id(r) not in spoiled
+    ]
     if not points:
         ax.text(0.5, 0.5, "no candidate was correct on every shape",
                 ha="center", va="center", transform=ax.transAxes,
@@ -392,6 +410,9 @@ def draw_gate(ax, rows, bar: float) -> None:
     rejected = sum(1 for p in points if not p.get("ok"))
     ax.text(0.02, 0.02, f"{rejected} correct but below the bar", transform=ax.transAxes,
             fontsize=7.5, color=COLORS["slow"], va="bottom")
+    if spoiled:
+        ax.text(0.02, 0.09, f"{len(spoiled)} withheld (see invalid.json)",
+                transform=ax.transAxes, fontsize=7.5, color=COLORS["faint"], va="bottom")
     ax.text(0.99, 0.98, "shipped", transform=ax.transAxes, fontsize=7.5,
             color=COLORS["accepted"], ha="right", va="top")
     _kicker(ax, "the gate  ·  median and its interval")
@@ -457,7 +478,9 @@ def draw_forest(ax, rows, bar: float, audit: dict | None = None,
         ax.set_axis_off()
         ax.text(0.5, 0.45, "no candidate cleared the gate", ha="center", va="center",
                 transform=ax.transAxes, fontsize=11, color=COLORS["ink"])
-        rejected = [r for r in timed(rows) if not r.get("ok")]
+        spoiled = invalid_row_ids(invalid)
+        rejected = [r for r in timed(rows)
+                    if not r.get("ok") and _row_id(r) not in spoiled]
         if rejected:
             near = max(rejected, key=lambda r: (r["speedup_lo"], r["speedup"]))
             ax.text(0.5, 0.34,
@@ -579,7 +602,10 @@ def write_run(run_dir: Path, out_dir: Path | None = None,
     left = fig.add_subplot(gs[1, 0])
     right = fig.add_subplot(gs[1, 1])
     _hero(band, rows, md, audit, bar)
-    draw_forest(left, rows, bar, audit, invalid)
+    if audit or any(r.get("ok") for r in rows):
+        draw_forest(left, rows, bar, audit, invalid)
+    else:
+        draw_gate(left, rows, bar, invalid)
     draw_search_curve(right, rows, bar, invalid)
     if foot:
         fig.text(0.055, 0.005, "\n".join(foot), fontsize=7, color=COLORS["muted"],
@@ -591,7 +617,7 @@ def write_run(run_dir: Path, out_dir: Path | None = None,
 
     singles = [
         ("01_search_curve.png", lambda ax: draw_search_curve(ax, rows, bar, invalid), (7.6, 3.6)),
-        ("02_gate.png", lambda ax: draw_gate(ax, rows, bar), (7.6, 3.9)),
+        ("02_gate.png", lambda ax: draw_gate(ax, rows, bar, invalid), (7.6, 3.9)),
         ("03_outcomes.png", lambda ax: draw_funnel(ax, rows), (6.4, 3.0)),
         ("04_shapes.png", lambda ax: draw_forest(ax, rows, bar, audit, invalid), (7.6, 3.6)),
     ]
