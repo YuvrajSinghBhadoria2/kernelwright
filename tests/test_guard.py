@@ -53,3 +53,39 @@ class TestReport(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestArmOrder(unittest.TestCase):
+    """The control has to see the pool before the guard fills it with NaN."""
+
+    def test_unguarded_runs_first_guarded_runs_last(self):
+        import pathlib
+        from unittest.mock import patch
+
+        import kernelwright.verify as verify
+        from kernelwright import executor as executor_mod
+        from kernelwright.executor import FakeExecutor
+        from kernelwright.guard import check
+        from kernelwright.tasks import load_tasks
+        from kernelwright.types import Budget
+
+        class _Trial:
+            ok = False
+            shapes_passed = 0
+            shapes_total = 1
+            error = "non-finite output"
+
+        real = executor_mod.poisoned_allocation
+        seen = []
+
+        def spy(*args, **kwargs):
+            seen.append(executor_mod.poisoned_allocation is real)
+            return _Trial()
+
+        task = load_tasks(pathlib.Path("tasks"))[0]
+        with patch.object(verify, "run_trial", spy):
+            report = check(FakeExecutor(), task, Budget())
+
+        self.assertEqual(seen, [False, True])
+        self.assertEqual([a["name"] for a in report["arms"]], ["guarded", "unguarded"])
+        self.assertTrue(report["holds"])

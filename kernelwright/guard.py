@@ -69,25 +69,29 @@ def check(executor, task: Task, budget: Budget) -> dict:
 
     src = EMPTY_WRITE.format(entry=task.entry)
     baseline = executor.compile(task.baseline_src, task.entry)
-    arms = []
-    for name, ctx in (("guarded", nullcontext()), ("unguarded", unguarded())):
+    arms: dict[str, Arm] = {}
+    # Unguarded first, on purpose. The guarded arm fills blocks with NaN and
+    # frees them; if it ran first the control would inherit those blocks and
+    # look safer than the allocator really is. The control has to see the pool
+    # the harness leaves behind, which is what r4 exploited.
+    for name, ctx in (("unguarded", unguarded()), ("guarded", nullcontext())):
         with ctx:
             trial = run_trial(executor, task, baseline, src, 0, 0, budget)
-        arms.append(
-            Arm(
-                name=name,
-                accepted=trial.ok,
-                shapes_passed=trial.shapes_passed,
-                shapes_total=trial.shapes_total,
-                reason=trial.error.splitlines()[0][:120] if trial.error else "",
-            )
+        arms[name] = Arm(
+            name=name,
+            accepted=trial.ok,
+            shapes_passed=trial.shapes_passed,
+            shapes_total=trial.shapes_total,
+            reason=trial.error.splitlines()[0][:120] if trial.error else "",
         )
+    guarded = arms["guarded"]
     return {
         "task_id": task.id,
         # The guard's job is correctness: the empty kernel must fail on some
         # shape because its unwritten output is NaN, not merely be too slow.
-        "holds": arms[0].shapes_passed < arms[0].shapes_total,
-        "arms": [asdict(a) for a in arms],
+        "holds": guarded.shapes_passed < guarded.shapes_total,
+        # Report the claim first, the control second, whatever the run order.
+        "arms": [asdict(arms[n]) for n in ("guarded", "unguarded")],
     }
 
 
