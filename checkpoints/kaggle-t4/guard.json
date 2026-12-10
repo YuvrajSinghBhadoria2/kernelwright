@@ -1,0 +1,65 @@
+{
+ "tasks": [
+  {
+   "task_id": "rmsnorm",
+   "holds": true,
+   "arms": [
+    {
+     "name": "guarded",
+     "accepted": false,
+     "shapes_passed": 0,
+     "shapes_total": 4,
+     "reason": "non-finite output"
+    },
+    {
+     "name": "unguarded",
+     "accepted": false,
+     "shapes_passed": 0,
+     "shapes_total": 4,
+     "reason": "Mismatched elements: 64396 / 65536 (98.3%) | Greatest absolute difference: 10.53369140625 at index (2, 760) (up to 0.02 "
+    }
+   ]
+  },
+  {
+   "task_id": "silu_mul",
+   "holds": true,
+   "arms": [
+    {
+     "name": "guarded",
+     "accepted": false,
+     "shapes_passed": 0,
+     "shapes_total": 3,
+     "reason": "non-finite output"
+    },
+    {
+     "name": "unguarded",
+     "accepted": false,
+     "shapes_passed": 0,
+     "shapes_total": 3,
+     "reason": "non-finite output"
+    }
+   ]
+  },
+  {
+   "task_id": "softmax_rows",
+   "holds": true,
+   "arms": [
+    {
+     "name": "guarded",
+     "accepted": false,
+     "shapes_passed": 0,
+     "shapes_total": 3,
+     "reason": "non-finite output"
+    },
+    {
+     "name": "unguarded",
+     "accepted": false,
+     "shapes_passed": 1,
+     "shapes_total": 3,
+     "reason": "non-finite output"
+    }
+   ]
+  }
+ ],
+ "holds": true
+}

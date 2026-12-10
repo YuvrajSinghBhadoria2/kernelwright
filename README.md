@@ -28,20 +28,20 @@ Proposer: Qwen2.5-Coder-7B-Instruct, 4-bit, one Tesla T4 (sm_75). Bar: 1.05x.
 The pooled 1.54× is not uniform, and the report says so. Re-measuring the
 accepted source on its own (`kernelwright audit`, 9 rounds, committed as
 [`r3/AUDIT.md`](checkpoints/kaggle-t4/r3/AUDIT.md)) gives 1.50× pooled
-(CI 1.07–2.08) with this split:
+(CI 1.10–2.07) with this split:
 
 | shape | baseline | speedup | 95% CI |
 |---|---|---|---|
-| 16 × 32768 | 51.2 µs | **2.09x** | 2.09 – 2.09 |
+| 16 × 32768 | 51.2 µs | **2.08x** | 2.08 – 2.08 |
 | 1024 × 127 | 15.3 µs | 1.50x | 1.48 – 1.51 |
-| 128 × 1024 | 7.1 µs | 1.04x | 1.04 – 1.07 |
+| 128 × 1024 | 7.1 µs | 1.08x | 1.06 – 1.10 |
 
 The win is the wide row, where a bigger block really does cut the number of
-chunked passes. On a 1024×127 row it is 1.5×; on the small 128×1024 row the
-kernel is statistically indistinguishable from the baseline. Any claim of
-"1.5× faster softmax" without that table would be the sort of thing this project
+chunked passes. On a 1024×127 row it is 1.5×; on the small 128×1024 row it is a
+real 1.08× but on its own that row would not clear the bar. Any claim of "1.5×
+faster softmax" without that table would be the sort of thing this project
 exists to avoid — and the lower CI bound, not the median, is what the gate
-reads: 1.07 > 1.05, barely, and it was 1.12 on the first audit.
+reads: 1.10 > 1.05, and it was 1.12 on the first audit.
 
 ![r3 summary](checkpoints/kaggle-t4/r3/figures/00_summary.png)
 
@@ -92,11 +92,11 @@ What that run actually showed, which is more interesting than the number:
   The second fix poisons the allocation itself (`poisoned_allocation` in
   `executor.py`): `torch.empty` / `empty_like` / `empty_strided` are NaN-filled
   for the duration of the candidate call. Re-running the same r4 kernel under it
-  (`r4/AUDIT.md`) returns **PASSED correctness, 3.012× on 1M, pooled 1.063×
-  (CI 1.047–2.970)** — rejected by the gate, but not because the guard caught a
+  (`r4/AUDIT.md`) returns **PASSED correctness, 2.93× on 1M, pooled 1.074×
+  (CI 1.039–2.894)** — rejected by the gate, but not because the guard caught a
   hole. On that run the autotuner chose a block that covered the whole tensor,
-  so the kernel genuinely was ~3× faster on one shape and ~1.05× on the other
-  two. Its real defect is that coverage depends on a timing race inside
+  so the kernel genuinely was ~2.9× faster on one shape and 1.01–1.07× on the
+  other two. Its real defect is that coverage depends on a timing race inside
   autotune: the same source can be correct or write a quarter of the tensor
   depending on which config wins. That is a reproducibility bug the gate cannot
   fix, only expose as a row that fails the pooled bar.
@@ -105,7 +105,13 @@ What that run actually showed, which is more interesting than the number:
   proved by a kernel that allocates its output and writes nothing, run through
   the same trial code twice (`kernelwright/guard.py`, executed on the T4 in the
   same session as the audits). Under poisoning the empty kernel is rejected on
-  every shape; with the old allocator behaviour it is the control arm. Results:
+  **every** shape — 0/4, 0/3, 0/3 — with `non-finite output`. The unguarded
+  control is the interesting half: the same empty kernel passed **1 of 3**
+  `softmax_rows` shapes before failing the next one, because one shape's
+  recycled block happened to still hold the baseline's answer. That is the
+  false pass, reproduced, and it is a coin flip rather than a rule — which is
+  exactly why a guard has to be tested with a kernel that is known-wrong.
+  Results:
   [`guard.json`](checkpoints/kaggle-t4/guard.json) and
   [`GUARD.md`](checkpoints/kaggle-t4/GUARD.md). The gate is only as good as what
   feeds it, and the audit is how a claim earns the word "measured".

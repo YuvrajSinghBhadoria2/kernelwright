@@ -6,41 +6,41 @@
  "correct": "3/3",
  "rounds": 9,
  "pooled": {
-  "speedup": 1.0625,
-  "lo": 1.0469,
-  "hi": 2.9703
+  "speedup": 1.0742,
+  "lo": 1.0391,
+  "hi": 2.8935
  },
  "shapes": [
   {
    "shape": [
     1048576
    ],
-   "speedup": 3.0121,
-   "lo": 2.991,
-   "hi": 3.0227,
-   "ms_baseline": 0.032048,
+   "speedup": 2.9312,
+   "lo": 2.9022,
+   "hi": 2.9341,
+   "ms_baseline": 0.03208,
    "rounds": 9
   },
   {
    "shape": [
     11008
    ],
-   "speedup": 1.0391,
-   "lo": 1.0352,
-   "hi": 1.0469,
-   "ms_baseline": 0.004256,
+   "speedup": 1.0078,
+   "lo": 1.0,
+   "hi": 1.0117,
+   "ms_baseline": 0.004128,
    "rounds": 9
   },
   {
    "shape": [
     14336
    ],
-   "speedup": 1.0625,
-   "lo": 1.0469,
-   "hi": 1.0703,
-   "ms_baseline": 0.004352,
+   "speedup": 1.0742,
+   "lo": 1.043,
+   "hi": 1.0781,
+   "ms_baseline": 0.0044,
    "rounds": 9
   }
  ],
- "error": "speedup 1.063 (95% CI 1.047-2.970) < 1.05"
+ "error": "speedup 1.074 (95% CI 1.039-2.894) < 1.05"
 }

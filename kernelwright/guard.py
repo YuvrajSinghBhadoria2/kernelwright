@@ -108,6 +108,8 @@ def to_markdown(report: dict) -> str:
     ]
     for arm in arms:
         verdict = "ACCEPTED" if arm["accepted"] else f"rejected: {arm['reason']}"
+        # A torch mismatch message can carry the table's pipe character.
+        verdict = verdict.replace("|", "\\|")
         lines.append(
             f"| {arm['name']} | {arm['shapes_passed']}/{arm['shapes_total']} shapes | {verdict} |"
         )

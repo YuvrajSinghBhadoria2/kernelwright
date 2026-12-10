@@ -305,7 +305,8 @@ if GUARD:
     out.write_text(json.dumps(guard_report, indent=1) + "\\n")
 
     md = "# The guard, proven on a kernel that writes nothing\\n\\n"
-    md += "\\n\\n".join(guard_mod.to_markdown(r) for r in reports)
+    md += "\\n\\n".join(guard_mod.to_markdown(r).replace("# guard:", "## guard:", 1)
+                            for r in reports)
     (out.parent / "GUARD.md").write_text(md)
     print("guard holds on every task:", guard_report["holds"])
     print("wrote", out, "and", out.parent / "GUARD.md")

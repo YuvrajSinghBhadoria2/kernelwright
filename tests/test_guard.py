@@ -50,6 +50,20 @@ class TestReport(unittest.TestCase):
         self.assertIn("ACCEPTED", text)
         self.assertIn("3/3 shapes", text)
 
+    def test_pipes_in_a_mismatch_message_do_not_break_the_table(self):
+        report = {
+            "task_id": "rmsnorm",
+            "holds": True,
+            "arms": [
+                {"name": "guarded", "accepted": False, "shapes_passed": 0,
+                 "shapes_total": 4, "reason": "80/100 | a | b"},
+                {"name": "unguarded", "accepted": False, "shapes_passed": 0,
+                 "shapes_total": 4, "reason": ""},
+            ],
+        }
+        row = [ln for ln in to_markdown(report).splitlines() if "rejected" in ln][0]
+        self.assertEqual(row.count(" | "), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
