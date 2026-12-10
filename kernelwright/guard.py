@@ -1,0 +1,118 @@
+"""Prove the false-pass guard with a kernel that is wrong the way it catches.
+
+The r4 artifact could not settle this. On the T4 its autotuner picked a block
+that covered the whole tensor, so the kernel was correct and fast that day and
+the gate rejected it on the pooled median. A guard proven by an artifact that
+happened to behave is not proven at all.
+
+So this runs one deliberately empty kernel through the same trial code twice:
+
+    guarded    allocations are NaN-filled before the candidate runs (what ships)
+    unguarded  the allocator's recycled memory (what r4 exploited)
+
+The empty kernel allocates its output and writes nothing. Under the guard the
+comparison sees NaN and rejects it. Without the guard it can inherit the
+baseline's answer from a recycled block — the exact false pass — and the trial
+will accept a kernel that did no work.
+
+The verdict that matters is the guarded arm: it must be a rejection on every
+shape, independent of what the allocator does. The unguarded arm is the control,
+recorded as measured, not as predicted.
+"""
+
+from __future__ import annotations
+
+from contextlib import contextmanager, nullcontext
+from dataclasses import asdict, dataclass
+
+from .types import Budget, Task
+
+EMPTY_WRITE = '''
+import torch
+
+
+def {entry}(*args, **kwargs):
+    """Allocate the tensor the harness will read, then write nothing."""
+    return torch.empty_like(args[0])
+'''
+
+
+@dataclass
+class Arm:
+    name: str
+    accepted: bool
+    shapes_passed: int
+    shapes_total: int
+    reason: str
+
+
+@contextmanager
+def unguarded():
+    """Disable allocation poisoning for the duration of a trial."""
+    from . import executor as executor_mod
+
+    @contextmanager
+    def noop(*args, **kwargs):
+        yield
+
+    original = executor_mod.poisoned_allocation
+    executor_mod.poisoned_allocation = noop
+    try:
+        yield
+    finally:
+        executor_mod.poisoned_allocation = original
+
+
+def check(executor, task: Task, budget: Budget) -> dict:
+    """Run the empty kernel guarded and unguarded; return both arms as data."""
+    from .verify import run_trial
+
+    src = EMPTY_WRITE.format(entry=task.entry)
+    baseline = executor.compile(task.baseline_src, task.entry)
+    arms = []
+    for name, ctx in (("guarded", nullcontext()), ("unguarded", unguarded())):
+        with ctx:
+            trial = run_trial(executor, task, baseline, src, 0, 0, budget)
+        arms.append(
+            Arm(
+                name=name,
+                accepted=trial.ok,
+                shapes_passed=trial.shapes_passed,
+                shapes_total=trial.shapes_total,
+                reason=trial.error.splitlines()[0][:120] if trial.error else "",
+            )
+        )
+    return {
+        "task_id": task.id,
+        # The guard's job is correctness: the empty kernel must fail on some
+        # shape because its unwritten output is NaN, not merely be too slow.
+        "holds": arms[0].shapes_passed < arms[0].shapes_total,
+        "arms": [asdict(a) for a in arms],
+    }
+
+
+def to_markdown(report: dict) -> str:
+    arms = report["arms"]
+    lines = [
+        f"# guard: {report['task_id']}",
+        "",
+        "A kernel that allocates its output and writes nothing, run through the "
+        "same trial code twice.",
+        "",
+        "| arm | correctness | verdict |",
+        "|---|---|---|",
+    ]
+    for arm in arms:
+        verdict = "ACCEPTED" if arm["accepted"] else f"rejected: {arm['reason']}"
+        lines.append(
+            f"| {arm['name']} | {arm['shapes_passed']}/{arm['shapes_total']} shapes | {verdict} |"
+        )
+    lines += [
+        "",
+        "The guarded arm is the claim: an empty kernel is rejected because the "
+        "output it never wrote is NaN, not because the allocator happened to "
+        "recycle the wrong block. The unguarded arm is what the old harness did "
+        "on this machine, recorded as measured.",
+        "",
+    ]
+    return "\n".join(lines)

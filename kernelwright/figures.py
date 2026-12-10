@@ -232,8 +232,8 @@ def notes(rows: list[dict], invalid: set | None = None) -> list[str]:
     if invalid:
         n = len(invalid)
         out.append(
-            f"{n} per-shape timing{'s' if n > 1 else ''} withheld as invalid: the "
-            f"kernel never wrote that memory (see invalid.json)"
+            f"{n} per-shape timing{'s' if n > 1 else ''} withheld from the original "
+            f"search run: the kernel left that memory unwritten (see invalid.json)"
         )
     return out
 
@@ -342,6 +342,7 @@ def draw_search_curve(ax, rows, bar: float, invalid: set | None = None) -> None:
             if len(shapes) >= 2:
                 lo = min(s["speedup"] for s in shapes)
                 hi = max(s["speedup"] for s in shapes)
+                top = max(top, hi)
                 if hi - lo > 0.03:
                     ax.vlines(x, lo, hi, color=colour, alpha=0.22, linewidth=0.9, zorder=2)
         top = max(top, *ys)
@@ -413,8 +414,9 @@ def draw_gate(ax, rows, bar: float, invalid: set | None = None) -> None:
     if spoiled:
         ax.text(0.02, 0.09, f"{len(spoiled)} withheld (see invalid.json)",
                 transform=ax.transAxes, fontsize=7.5, color=COLORS["faint"], va="bottom")
-    ax.text(0.99, 0.98, "shipped", transform=ax.transAxes, fontsize=7.5,
-            color=COLORS["accepted"], ha="right", va="top")
+    if any(p.get("ok") for p in points):
+        ax.text(0.99, 0.98, "shipped", transform=ax.transAxes, fontsize=7.5,
+                color=COLORS["accepted"], ha="right", va="top")
     _kicker(ax, "the gate  ·  median and its interval")
 
 
@@ -456,9 +458,10 @@ def draw_forest(ax, rows, bar: float, audit: dict | None = None,
     if audit:
         task = audit["task_id"]
         p = audit["pooled"]
+        shapes = sorted(audit.get("shapes", []), key=lambda s: s["speedup"], reverse=True)
         entries.append((f"{task.replace('_', ' ')}\npooled · re-measured",
                         p["speedup"], p["lo"], p["hi"], True))
-        for shape in audit.get("shapes", []):
+        for shape in shapes:
             ms = shape.get("ms_baseline")
             label = "×".join(str(d) for d in shape["shape"])
             if ms:
@@ -492,15 +495,26 @@ def draw_forest(ax, rows, bar: float, audit: dict | None = None,
                     transform=ax.transAxes, fontsize=8, color=COLORS["faint"])
         return
 
+    pooled_ok = not audit or str(audit.get("verdict", "")).startswith("PASSED")
     for y, (label, value, lo, hi, pooled) in enumerate(entries):
-        colour = COLORS["accepted"] if pooled else COLORS["muted"]
+        if pooled and not pooled_ok:
+            colour = COLORS["slow"]
+        elif pooled:
+            colour = COLORS["accepted"]
+        else:
+            colour = COLORS["muted"]
         ax.plot([lo, hi], [y, y], color=colour, linewidth=2.0 if pooled else 1.4,
                 alpha=0.35 if pooled else 0.45, solid_capstyle="round", zorder=2)
         ax.scatter([value], [y], s=52 if pooled else 22, color=colour, zorder=3,
                    marker="D" if pooled else "o", edgecolor="white", linewidth=0.9)
-        ax.text(hi + (hi - lo) * 0.10 + 0.012, y, f"{value:.2f}×",
-                va="center", fontsize=8.5 if pooled else 8, color=colour,
-                fontweight="medium" if pooled else "normal")
+        # Right of the interval, with a background patch so a label that sits
+        # near the gate line stays legible instead of being struck through.
+        ax.annotate(f"{value:.2f}×", xy=(hi, y), xytext=(5, 0),
+                    textcoords="offset points", va="center",
+                    fontsize=8.5 if pooled else 8, color=colour,
+                    fontweight="medium" if pooled else "normal", zorder=5,
+                    bbox={"boxstyle": "round,pad=0.15", "facecolor": "white",
+                          "edgecolor": "none"})
 
     ax.set_yticks(range(len(entries)))
     ax.set_yticklabels([e[0] for e in entries], fontsize=7.6)
@@ -511,7 +525,8 @@ def draw_forest(ax, rows, bar: float, audit: dict | None = None,
     ax.set_xlim(min(0.95, min(e[2] for e in entries)), max(e[3] for e in entries) * 1.16)
     ax.set_ylim(-0.6, len(entries) - 0.4)
     ax.set_xlabel("speed-up vs baseline, 95% CI  (×)")
-    _kicker(ax, "accepted kernels  ·  per shape" + ("  ·  re-measured" if audit else ""))
+    _kicker(ax, "re-measured claim  ·  per shape" if audit
+            else "accepted kernels  ·  per shape")
 
 
 # --- figures ----------------------------------------------------------------
@@ -529,10 +544,16 @@ def _hero(ax, rows, md, audit, bar) -> None:
 
     if audit:
         p = audit["pooled"]
-        claim = f"{p['speedup']:.2f}× faster {audit['task_id'].replace('_', ' ')}"
+        passed = str(audit.get("verdict", "")).startswith("PASSED")
+        if passed:
+            claim = f"{p['speedup']:.2f}× faster {audit['task_id'].replace('_', ' ')}"
+        else:
+            # A re-measured claim that lost the gate must not wear the winner's
+            # headline. The interval is still the result; the verdict is the news.
+            claim = f"{audit['task_id'].replace('_', ' ')} did not clear the gate"
         sub = (
-            f"95% CI {p['lo']:.2f}–{p['hi']:.2f} · re-measured from the committed "
-            f"kernel, {len(audit.get('shapes', []))} shapes"
+            f"pooled {p['speedup']:.2f}× · 95% CI {p['lo']:.2f}–{p['hi']:.2f} · "
+            f"re-measured from the committed kernel, {len(audit.get('shapes', []))} shapes"
         )
     elif h["accepted"]:
         best = accepted_rows(rows)[0]

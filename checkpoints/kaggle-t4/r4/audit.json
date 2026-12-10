@@ -1,0 +1,46 @@
+{
+ "task_id": "silu_mul",
+ "src": "/kaggle/working/kernelwright/checkpoints/kaggle-t4/r4/candidates/silu_mul/g004c002.py",
+ "verdict": "FAILED (slow)",
+ "bar": 1.05,
+ "correct": "3/3",
+ "rounds": 9,
+ "pooled": {
+  "speedup": 1.0625,
+  "lo": 1.0469,
+  "hi": 2.9703
+ },
+ "shapes": [
+  {
+   "shape": [
+    1048576
+   ],
+   "speedup": 3.0121,
+   "lo": 2.991,
+   "hi": 3.0227,
+   "ms_baseline": 0.032048,
+   "rounds": 9
+  },
+  {
+   "shape": [
+    11008
+   ],
+   "speedup": 1.0391,
+   "lo": 1.0352,
+   "hi": 1.0469,
+   "ms_baseline": 0.004256,
+   "rounds": 9
+  },
+  {
+   "shape": [
+    14336
+   ],
+   "speedup": 1.0625,
+   "lo": 1.0469,
+   "hi": 1.0703,
+   "ms_baseline": 0.004352,
+   "rounds": 9
+  }
+ ],
+ "error": "speedup 1.063 (95% CI 1.047-2.970) < 1.05"
+}

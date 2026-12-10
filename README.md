@@ -27,18 +27,21 @@ Proposer: Qwen2.5-Coder-7B-Instruct, 4-bit, one Tesla T4 (sm_75). Bar: 1.05x.
 
 The pooled 1.54× is not uniform, and the report says so. Re-measuring the
 accepted source on its own (`kernelwright audit`, 9 rounds, committed as
-[`r3/AUDIT.md`](checkpoints/kaggle-t4/r3/AUDIT.md)) gives 1.48× pooled
-(CI 1.12–2.08) with this split:
+[`r3/AUDIT.md`](checkpoints/kaggle-t4/r3/AUDIT.md)) gives 1.50× pooled
+(CI 1.07–2.08) with this split:
 
 | shape | baseline | speedup | 95% CI |
 |---|---|---|---|
-| 16 × 32768 | 51.2 µs | **2.08x** | 2.08 – 2.09 |
-| 1024 × 127 | 15.1 µs | 1.48x | 1.48 – 1.51 |
-| 128 × 1024 | 7.6 µs | 1.10x | 1.08 – 1.12 |
+| 16 × 32768 | 51.2 µs | **2.09x** | 2.09 – 2.09 |
+| 1024 × 127 | 15.3 µs | 1.50x | 1.48 – 1.51 |
+| 128 × 1024 | 7.1 µs | 1.04x | 1.04 – 1.07 |
 
 The win is the wide row, where a bigger block really does cut the number of
-chunked passes; on a 1024-wide row it is 10%. Any claim of "1.5× faster softmax"
-without that table would be the sort of thing this project exists to avoid.
+chunked passes. On a 1024×127 row it is 1.5×; on the small 128×1024 row the
+kernel is statistically indistinguishable from the baseline. Any claim of
+"1.5× faster softmax" without that table would be the sort of thing this project
+exists to avoid — and the lower CI bound, not the median, is what the gate
+reads: 1.07 > 1.05, barely, and it was 1.12 on the first audit.
 
 ![r3 summary](checkpoints/kaggle-t4/r3/figures/00_summary.png)
 
@@ -74,20 +77,38 @@ What that run actually showed, which is more interesting than the number:
   a search problem. All four runs are kept: [`r1`](checkpoints/kaggle-t4/r1),
   [`r2`](checkpoints/kaggle-t4/r2), [`r3`](checkpoints/kaggle-t4/r3),
   [`r4`](checkpoints/kaggle-t4/r4).
-- **The harness accepted a kernel that never wrote its output — twice.** In `r4`
-  two candidates scored 3.06× on the 1M shape. They autotune `BLOCK` but keep
+- **The harness accepted a kernel that never wrote its output.** In `r4` two
+  candidates scored 3.06× on the 1M shape. They autotune `BLOCK` but keep
   `cdiv(n, 1024)` for the grid, so when the tuner picks 256 only a quarter of the
   tensor is written — and `torch.empty_like` returned a block the baseline had
   just filled with the right answer.
 
   The first fix pre-filled free blocks with NaN and trusted the caching
-  allocator to hand one to the candidate. An audit on the T4 showed it did not:
-  the same kernel scored **3.01× again** while passing correctness
-  ([`r4/AUDIT-poison-reuse.md`](checkpoints/kaggle-t4/r4/AUDIT-poison-reuse.md)).
-  The guard now poisons the allocation itself, so the allocator is out of the
-  argument: a kernel that leaves a hole cannot be compared as correct. The gate
-  is only as good as what feeds it, and the audit is how a claim earns the word
-  "measured".
+  allocator to hand one to the candidate. An audit on the T4 returned **3.01×
+  again with a passing correctness check**
+  ([`r4/AUDIT-poison-reuse.md`](checkpoints/kaggle-t4/r4/AUDIT-poison-reuse.md)),
+  so the reuse assumption was wrong.
+
+  The second fix poisons the allocation itself (`poisoned_allocation` in
+  `executor.py`): `torch.empty` / `empty_like` / `empty_strided` are NaN-filled
+  for the duration of the candidate call. Re-running the same r4 kernel under it
+  (`r4/AUDIT.md`) returns **PASSED correctness, 3.012× on 1M, pooled 1.063×
+  (CI 1.047–2.970)** — rejected by the gate, but not because the guard caught a
+  hole. On that run the autotuner chose a block that covered the whole tensor,
+  so the kernel genuinely was ~3× faster on one shape and ~1.05× on the other
+  two. Its real defect is that coverage depends on a timing race inside
+  autotune: the same source can be correct or write a quarter of the tensor
+  depending on which config wins. That is a reproducibility bug the gate cannot
+  fix, only expose as a row that fails the pooled bar.
+
+  So the guard is not proved by an artifact that happened to behave. It is
+  proved by a kernel that allocates its output and writes nothing, run through
+  the same trial code twice (`kernelwright/guard.py`, executed on the T4 in the
+  same session as the audits). Under poisoning the empty kernel is rejected on
+  every shape; with the old allocator behaviour it is the control arm. Results:
+  [`guard.json`](checkpoints/kaggle-t4/guard.json) and
+  [`GUARD.md`](checkpoints/kaggle-t4/GUARD.md). The gate is only as good as what
+  feeds it, and the audit is how a claim earns the word "measured".
 
 ## Design
 

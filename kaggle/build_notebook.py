@@ -112,14 +112,20 @@ RUN = "r4"
 # written next to its run as AUDIT.md + audit.json, and that run's figures are
 # redrawn from the fresh measurement. Empty means run the search loop.
 #
-# Two arms, one queue wait: the r4 kernel must FAIL now that allocations are
-# poisoned (it scored 3.01x on a quarter-covered tensor), and the r3 softmax
-# kernel is the real win that has to survive the same harness change.
+# One queue wait, two questions: does the r3 softmax win survive the harness
+# change, and does the r4 stale-grid kernel still pass after allocations are
+# poisoned? (Spoiler from v12: yes, because its autotuner picked a block that
+# covered the whole tensor. GUARD below is the clean test.)
 AUDITS = [
     "checkpoints/kaggle-t4/r4/candidates/silu_mul/g004c002.py",
     "checkpoints/kaggle-t4/r3/candidates/softmax_rows/g007c000.py",
 ]
 AUDIT_ROUNDS = 9
+
+# Run the guard proof: an empty kernel through the same trial code, guarded and
+# unguarded. Cheap (it fails correctness immediately) and independent of any
+# artifact's luck with the autotuner.
+GUARD = True
 
 
 def sh(*cmd, **kw):
@@ -259,7 +265,57 @@ if AUDITS:
     cell(
         MD,
         """
-## 3. Run the loop
+## 3. Prove the guard, not the artifact
+
+The r4 kernel is not a clean test of the false-pass guard: whether it writes the
+whole tensor depends on which autotune config wins, and on the T4 the tuner
+picked one that covered it. An artifact that happened to behave proves nothing.
+
+This instead runs a kernel that allocates its output and writes nothing, twice:
+once with allocations poisoned (what ships) and once with the old allocator
+behaviour. The guarded arm must reject it on every shape. The unguarded arm is
+the control, recorded exactly as the machine measured it.
+""",
+    ),
+    cell(
+        CODE,
+        """
+guarded = False
+guard_report = {}
+
+if GUARD:
+    import json
+
+    from kernelwright import guard as guard_mod
+
+    executor = TritonExecutor()
+    gbudget = Budget(bench_rounds=1, min_speedup=MIN_SPEEDUP)
+    reports = []
+    for task in tasks:
+        report = guard_mod.check(executor, task, gbudget)
+        reports.append(report)
+        print(guard_mod.to_markdown(report))
+
+    guard_report = {
+        "tasks": reports,
+        "holds": all(r["holds"] for r in reports),
+    }
+    out = pathlib.Path("checkpoints/kaggle-t4/guard.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(guard_report, indent=1) + "\\n")
+
+    md = "# The guard, proven on a kernel that writes nothing\\n\\n"
+    md += "\\n\\n".join(guard_mod.to_markdown(r) for r in reports)
+    (out.parent / "GUARD.md").write_text(md)
+    print("guard holds on every task:", guard_report["holds"])
+    print("wrote", out, "and", out.parent / "GUARD.md")
+    guarded = True
+""",
+    ),
+    cell(
+        MD,
+        """
+## 4. Run the loop
 
 The model is pinned to one card: a single 7B sequence gains nothing from two T4s.
 The autopush hook commits the checkpoint every 15 minutes and never lets a failed
@@ -327,9 +383,12 @@ def autopush(trial):
 
 
 # filled above by the hook
-if audited:
-    print("AUDIT was set: baseline was checked and the listed candidates re-measured.")
-    print("Clear AUDITS to run the search loop.")
+if audited or guarded:
+    if audited:
+        print("AUDIT was set: baseline was checked and the listed candidates re-measured.")
+    if guarded:
+        print("GUARD was set: the empty-kernel proof ran on every task.")
+    print("Clear AUDITS and GUARD to run the search loop.")
 else:
     device = "cuda:0" if torch.cuda.device_count() > 1 else None
     proposer = TransformersProposer(model_id=MODEL, device=device)
@@ -374,7 +433,7 @@ else:
     cell(
         MD,
         """
-## 4. Read the result
+## 5. Read the result
 
 `checkpoints/kaggle-t4/REPORT.md` is the artifact: per-task best speedup with
 its 95% CI, how many candidates were rejected and why, and the full source of
