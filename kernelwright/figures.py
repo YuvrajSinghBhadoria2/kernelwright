@@ -17,6 +17,7 @@ test suite checks the numbers and only the renderer needs matplotlib.
 from __future__ import annotations
 
 import json
+import random
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -451,92 +452,149 @@ def draw_funnel(ax, rows) -> None:
 
 def draw_forest(ax, rows, bar: float, audit: dict | None = None,
                 invalid: set | None = None) -> None:
-    """Accepted kernels per shape, pooled row included, with 95% CIs."""
+    """The claim, per shape: CI band, point, value, against the gate."""
     _clean(ax)
-    entries: list[tuple[str, float, float, float, bool]] = []
+    entries: list[dict] = []
 
     if audit:
-        task = audit["task_id"]
         p = audit["pooled"]
+        task = audit["task_id"].replace("_", " ")
         shapes = sorted(audit.get("shapes", []), key=lambda s: s["speedup"], reverse=True)
-        entries.append((f"{task.replace('_', ' ')}\npooled · re-measured",
-                        p["speedup"], p["lo"], p["hi"], True))
+        entries.append({"name": "pooled", "sub": f"{task} · re-measured",
+                        "value": p["speedup"], "lo": p["lo"], "hi": p["hi"],
+                        "pooled": True})
         for shape in shapes:
             ms = shape.get("ms_baseline")
-            label = "×".join(str(d) for d in shape["shape"])
-            if ms:
-                label += f"\n{ms * 1000:.0f} µs baseline"
-            entries.append((label, shape["speedup"], shape["lo"], shape["hi"], False))
+            entries.append({
+                "name": " × ".join(str(d) for d in shape["shape"]),
+                "sub": f"{ms * 1000:.0f} µs baseline" if ms else "",
+                "value": shape["speedup"], "lo": shape["lo"], "hi": shape["hi"],
+                "pooled": False,
+            })
     else:
         for row in accepted_rows(rows):
             task = row["task_id"].replace("_", " ")
-            entries.append((f"{task}\npooled", row["speedup"], row["speedup_lo"],
-                            row["speedup_hi"], True))
+            entries.append({"name": "pooled", "sub": task,
+                            "value": row["speedup"], "lo": row["speedup_lo"],
+                            "hi": row["speedup_hi"], "pooled": True})
             for shape in per_shape(row, invalid):
-                entries.append((f"{'×'.join(str(d) for d in shape['shape'])}",
-                                shape["speedup"], shape["lo"], shape["hi"], False))
+                entries.append({
+                    "name": " × ".join(str(d) for d in shape["shape"]),
+                    "sub": "",
+                    "value": shape["speedup"], "lo": shape["lo"], "hi": shape["hi"],
+                    "pooled": False,
+                })
 
-    entries.reverse()
     if not entries:
         ax.set_axis_off()
         ax.text(0.5, 0.45, "no candidate cleared the gate", ha="center", va="center",
-                transform=ax.transAxes, fontsize=11, color=COLORS["ink"])
+                transform=ax.transAxes, fontsize=13, color=COLORS["ink"])
         spoiled = invalid_row_ids(invalid)
         rejected = [r for r in timed(rows)
                     if not r.get("ok") and _row_id(r) not in spoiled]
         if rejected:
             near = max(rejected, key=lambda r: (r["speedup_lo"], r["speedup"]))
-            ax.text(0.5, 0.34,
+            ax.text(0.5, 0.30,
                     f"closest miss: {near['task_id'].replace('_', ' ')} "
-                    f"{near['speedup']:.2f}× (CI {near['speedup_lo']:.2f}–{near['speedup_hi']:.2f})",
+                    f"{near['speedup']:.2f}× (CI {near['speedup_lo']:.2f}–{near['speedup_hi']:.2f})"
+                    f" · the bar was {bar:.2f}×",
                     ha="center", va="center", transform=ax.transAxes,
-                    fontsize=8, color=COLORS["muted"])
-            ax.text(0.5, 0.26, f"the bar was {bar:.2f}×", ha="center", va="center",
-                    transform=ax.transAxes, fontsize=8, color=COLORS["faint"])
+                    fontsize=9, color=COLORS["muted"])
         return
 
     pooled_ok = not audit or str(audit.get("verdict", "")).startswith("PASSED")
-    for y, (label, value, lo, hi, pooled) in enumerate(entries):
+    top = len(entries) - 1
+    for index, entry in enumerate(entries):
+        y = top - index
+        pooled = entry["pooled"]
         if pooled and not pooled_ok:
             colour = COLORS["slow"]
         elif pooled:
             colour = COLORS["accepted"]
         else:
             colour = COLORS["muted"]
-        ax.plot([lo, hi], [y, y], color=colour, linewidth=2.0 if pooled else 1.4,
-                alpha=0.35 if pooled else 0.45, solid_capstyle="round", zorder=2)
-        ax.scatter([value], [y], s=52 if pooled else 22, color=colour, zorder=3,
-                   marker="D" if pooled else "o", edgecolor="white", linewidth=0.9)
-        # Right of the interval, with a background patch so a label that sits
-        # near the gate line stays legible instead of being struck through.
-        ax.annotate(f"{value:.2f}×", xy=(hi, y), xytext=(5, 0),
+        lo, hi, value = entry["lo"], entry["hi"], entry["value"]
+
+        ax.hlines(y, lo, hi, color=colour, linewidth=9 if pooled else 6,
+                  alpha=0.13, zorder=2)
+        ax.hlines(y, lo, hi, color=colour, linewidth=1.1,
+                  alpha=0.5, zorder=2)
+        ax.scatter([value], [y], s=150 if pooled else 62, color=colour, zorder=4,
+                   marker="D" if pooled else "o", edgecolor="white", linewidth=1.2)
+        ax.annotate(f"{value:.2f}×", xy=(hi, y), xytext=(9, 0),
                     textcoords="offset points", va="center",
-                    fontsize=8.5 if pooled else 8, color=colour,
-                    fontweight="medium" if pooled else "normal", zorder=5,
-                    bbox={"boxstyle": "round,pad=0.15", "facecolor": "white",
-                          "edgecolor": "none"})
+                    fontsize=13 if pooled else 10.5,
+                    color=colour if pooled else COLORS["ink"],
+                    fontweight="medium", zorder=5)
 
-    ax.set_yticks(range(len(entries)))
-    ax.set_yticklabels([e[0] for e in entries], fontsize=7.6)
-    for tick, entry in zip(ax.get_yticklabels(), entries):
-        tick.set_color(COLORS["ink"] if entry[4] else COLORS["faint"])
-    ax.axvline(1.0, color=COLORS["faint"], linewidth=0.8, zorder=1)
-    _gate_line(ax, bar, vertical=True)
-    ax.set_xlim(min(0.95, min(e[2] for e in entries)), max(e[3] for e in entries) * 1.16)
-    ax.set_ylim(-0.6, len(entries) - 0.4)
-    ax.set_xlabel("speed-up vs baseline, 95% CI  (×)")
-    _kicker(ax, "re-measured claim  ·  per shape" if audit
-            else "accepted kernels  ·  per shape")
+        ax.text(-0.025, y + 0.17, entry["name"], transform=ax.get_yaxis_transform(),
+                ha="right", va="center", fontsize=11.5 if pooled else 10.5,
+                color=COLORS["ink"] if pooled else COLORS["muted"],
+                fontweight="medium" if pooled else "normal")
+        if entry["sub"]:
+            ax.text(-0.025, y - 0.21, entry["sub"], transform=ax.get_yaxis_transform(),
+                    ha="right", va="center", fontsize=8, color=COLORS["faint"])
+
+    low = min(1.0, min(e["lo"] for e in entries))
+    high = max(e["hi"] for e in entries) * 1.10
+    ax.axvspan(low, bar, color="#F6F7F9", zorder=0)
+    ax.axvline(bar, color=COLORS["ink"], linewidth=1.0, linestyle=(0, (3, 3)), zorder=3)
+    ax.text(bar + (high - low) * 0.012, 0.985, f"gate {bar:.2f}×",
+            transform=ax.get_xaxis_transform(), ha="left", va="top",
+            fontsize=8.5, color=COLORS["ink"], fontweight="medium", zorder=6)
+    ax.set_xlim(low, high)
+    ax.set_ylim(-0.62, top + 0.62)
+    ax.set_yticks([])
+    ax.set_xlabel("speed-up vs baseline  ·  95% bootstrap CI  (×)", fontsize=9,
+                  color=COLORS["muted"], labelpad=8)
+    ax.tick_params(axis="x", labelsize=9)
+    _kicker(ax, "the claim  ·  per shape  ·  re-measured" if audit
+            else "the claim  ·  per shape")
 
 
-# --- figures ----------------------------------------------------------------
+def draw_distribution(ax, rows, bar: float, invalid: set | None = None,
+                      focus: str | None = None) -> None:
+    """Every timed candidate as a dot, one row per task, gate as a vertical line."""
+    _clean(ax)
+    tasks = by_task(rows)
+    order = [t for t in tasks if timed(tasks[t])]
+    order.sort(key=lambda t: (t != focus, _task_rank(t)))
+    rng = random.Random(11)
+    low = 0.95
+    high = max([1.62] + [r["speedup"] for rs in tasks.values() for r in timed(rs)])
+    high *= 1.02
+
+    for index, task_id in enumerate(order):
+        y = len(order) - 1 - index
+        measured = timed(tasks[task_id])
+        colour = TASK_COLORS.get(task_id, COLORS["accepted"])
+        jittered = [(r, y + rng.uniform(-0.16, 0.16)) for r in measured]
+        ax.scatter([r["speedup"] for r, _ in jittered], [j for _, j in jittered],
+                   s=13, color=colour, alpha=0.38, linewidth=0, zorder=2)
+        passed = sum(1 for r in measured if r.get("ok"))
+        for r, j in jittered:
+            if r.get("ok"):
+                ax.scatter([r["speedup"]], [j], s=46, facecolor="none",
+                           edgecolor=colour, linewidth=1.1, zorder=3)
+        ax.text(0.0, y + 0.30, task_id.replace("_", " "), transform=ax.get_yaxis_transform(),
+                ha="left", va="bottom", fontsize=9, color=COLORS["muted"])
+        ax.text(1.0, y + 0.30, f"{passed} accepted", transform=ax.get_yaxis_transform(),
+                ha="right", va="bottom", fontsize=8.5,
+                color=colour if passed else COLORS["faint"])
+
+    ax.axvline(bar, color=COLORS["ink"], linewidth=1.0, linestyle=(0, (3, 3)), zorder=1)
+    ax.text(bar, 1.0, f" gate {bar:.2f}×", transform=ax.get_xaxis_transform(),
+            ha="left", va="bottom", fontsize=8, color=COLORS["ink"])
+    ax.set_xlim(low, high)
+    ax.set_ylim(-0.55, len(order) - 0.35)
+    ax.set_yticks([])
+    ax.set_xlabel("speed-up vs baseline  (×)", fontsize=9, color=COLORS["muted"], labelpad=8)
+    ax.tick_params(axis="x", labelsize=9)
+    _kicker(ax, "the search  ·  timed candidates")
 
 
 def _hero(ax, rows, md, audit, bar) -> None:
-    """Headline block: kicker, one claim, then the numbers behind it.
-
-    Drawn into an axis of its own so it can never collide with a panel title.
-    """
+    """Kicker, one claim, the interval that decides it, and the run's cost."""
     ax.set_axis_off()
     h = headline(rows, md)
     minutes = h["seconds"] / 60
@@ -545,34 +603,42 @@ def _hero(ax, rows, md, audit, bar) -> None:
     if audit:
         p = audit["pooled"]
         passed = str(audit.get("verdict", "")).startswith("PASSED")
+        task = audit["task_id"].replace("_", " ")
         if passed:
-            claim = f"{p['speedup']:.2f}× faster {audit['task_id'].replace('_', ' ')}"
+            claim = f"{p['speedup']:.2f}× faster {task}"
         else:
-            # A re-measured claim that lost the gate must not wear the winner's
-            # headline. The interval is still the result; the verdict is the news.
-            claim = f"{audit['task_id'].replace('_', ' ')} did not clear the gate"
-        sub = (
-            f"pooled {p['speedup']:.2f}× · 95% CI {p['lo']:.2f}–{p['hi']:.2f} · "
-            f"re-measured from the committed kernel, {len(audit.get('shapes', []))} shapes"
-        )
+            claim = f"{task} did not clear the gate"
+        relation = ">" if passed else "<"
+        sub = (f"pooled median {p['speedup']:.2f}×  ·  95% bootstrap CI "
+               f"{p['lo']:.2f}–{p['hi']:.2f}  ·  the gate reads the lower bound: "
+               f"{p['lo']:.2f} {relation} {bar:.2f}")
     elif h["accepted"]:
         best = accepted_rows(rows)[0]
         claim = f"{best['speedup']:.2f}× faster {best['task_id'].replace('_', ' ')}"
-        sub = (f"95% CI {best['speedup_lo']:.2f}–{best['speedup_hi']:.2f} · "
+        sub = (f"95% bootstrap CI {best['speedup_lo']:.2f}–{best['speedup_hi']:.2f}  ·  "
                f"pooled over every shape")
     else:
+        passed = False
         claim = "no candidate cleared the gate"
         sub = f"the bar was {bar:.2f}× on the lower bound of a 95% CI"
 
-    ax.text(
-        0.0, 1.0,
-        _spaced("kernelwright") + "   ·   " + _spaced(md.get("run_name", "")) +
-        "   ·   " + _spaced("1× Tesla T4, free tier"),
-        fontsize=7.5, color=COLORS["faint"], va="top",
-    )
-    ax.text(0.0, 0.70, claim, fontsize=21, color=COLORS["ink"], va="top",
+    ax.text(0.0, 1.0,
+            _spaced("kernelwright") + "   ·   " + _spaced(md.get("run_name", "")) +
+            "   ·   " + _spaced("1× Tesla T4  ·  free tier"),
+            fontsize=8, color=COLORS["faint"], va="top")
+    ax.text(0.0, 0.78, claim, fontsize=34, color=COLORS["ink"], va="top",
             fontweight="medium")
-    ax.text(0.0, 0.45, sub, fontsize=9, color=COLORS["muted"], va="top")
+    ax.text(0.0, 0.44, sub, fontsize=11.5, color=COLORS["muted"], va="top")
+
+    if audit:
+        accepted = str(audit.get("verdict", "")).startswith("PASSED")
+        ax.text(1.0, 0.78, "ACCEPTED" if accepted else "REJECTED",
+                transform=ax.transAxes, ha="right", va="center", fontsize=9,
+                color=COLORS["accepted"] if accepted else COLORS["slow"],
+                fontweight="medium",
+                bbox={"boxstyle": "round,pad=0.55,rounding_size=0.4",
+                      "facecolor": "#EEF2FF" if accepted else "#FBF0E4",
+                      "edgecolor": "none"})
 
     kpis = [
         ("candidates", str(h["trials"])),
@@ -582,10 +648,10 @@ def _hero(ax, rows, md, audit, bar) -> None:
     ]
     x = 0.0
     for label, value in kpis:
-        ax.text(x, 0.235, value, fontsize=12.5, color=COLORS["ink"], va="top",
+        ax.text(x, 0.20, value, fontsize=19, color=COLORS["ink"], va="bottom",
                 fontweight="medium")
-        ax.text(x, 0.075, _spaced(label), fontsize=6.8, color=COLORS["faint"], va="top")
-        x += 0.13
+        ax.text(x, 0.09, _spaced(label), fontsize=7.2, color=COLORS["faint"], va="bottom")
+        x += 0.135
 
 
 def write_run(run_dir: Path, out_dir: Path | None = None,
@@ -614,23 +680,28 @@ def write_run(run_dir: Path, out_dir: Path | None = None,
 
     written: list[Path] = []
 
-    # Hero: the claim, the interval, and the search that found it.
-    fig = plt.figure(figsize=(10.0, 5.8), layout="none")
-    gs = fig.add_gridspec(2, 2, height_ratios=[0.46, 1.0], width_ratios=[1.05, 1.0],
-                          hspace=0.24, wspace=0.30,
-                          left=0.055, right=0.975, top=0.985, bottom=0.20)
-    band = fig.add_subplot(gs[0, :])
-    left = fig.add_subplot(gs[1, 0])
-    right = fig.add_subplot(gs[1, 1])
+    # Summary plate: claim band, the per-shape claim, the search it came from.
+    from matplotlib.lines import Line2D
+
+    fig = plt.figure(figsize=(12.0, 7.2), layout="none")
+    band = fig.add_axes([0.055, 0.62, 0.89, 0.36])
+    fig.add_artist(Line2D([0.055, 0.945], [0.60, 0.60],
+                          color=COLORS["rule"], linewidth=0.9))
+    left = fig.add_axes([0.165, 0.20, 0.47, 0.355])
+    right = fig.add_axes([0.70, 0.20, 0.245, 0.355])
+
     _hero(band, rows, md, audit, bar)
     if audit or any(r.get("ok") for r in rows):
         draw_forest(left, rows, bar, audit, invalid)
+        draw_distribution(right, rows, bar, invalid,
+                          focus=audit["task_id"] if audit else None)
     else:
         draw_gate(left, rows, bar, invalid)
-    draw_search_curve(right, rows, bar, invalid)
+        draw_distribution(right, rows, bar, invalid)
+
     if foot:
-        fig.text(0.055, 0.005, "\n".join(foot), fontsize=7, color=COLORS["muted"],
-                 va="bottom", linespacing=1.6)
+        fig.text(0.055, 0.025, "\n".join(foot), fontsize=7.5, color=COLORS["muted"],
+                 va="bottom", linespacing=1.8)
     path = out_dir / "00_summary.png"
     fig.savefig(path)
     plt.close(fig)
