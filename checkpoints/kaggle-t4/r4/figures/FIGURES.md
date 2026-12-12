@@ -4,7 +4,7 @@
 
 | figure | what it shows |
 |---|---|
-| `01_per_shape_audit.png` | the audited median and CI per shape, pooled row separated |
-| `02_evolution_trajectory.png` | every candidate by generation; the step line is the best accepted |
+| `01_task_verdicts.png` | best candidate per task, with the CI the gate reads |
+| `02_per_shape_audit.png` | the audited kernel per shape, latency at the end of each bar |
 
 Regenerate with `python -m kernelwright.cli figures --run r4`.

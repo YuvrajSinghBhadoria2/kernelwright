@@ -17,7 +17,6 @@ test suite checks the numbers and only the renderer needs matplotlib.
 from __future__ import annotations
 
 import json
-import random
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -229,16 +228,34 @@ def notes(rows: list[dict], invalid: set | None = None) -> list[str]:
             f"search run: the kernel left that memory unwritten (see invalid.json)"
         )
     return out
+
 # --------------------------------------------------------------------------
 # rendering
 # --------------------------------------------------------------------------
+#
+# Editorial theme: warm paper, white plotting sheet, terracotta for the result
+# that shipped, slate for the ones that did not, stone for what never produced
+# a number. Numerals are monospace so values line up visually; prose is sans.
 
-SANS = ["Inter", "DejaVu Sans"]
-ACCENT = "#2563EB"      # shipped / accepted
-REJECT = "#E08A3C"      # correct, but below the gate
-GATE_FILL = "#F1F5F9"   # the losing side of the gate
-RULE = "#E2E8F0"        # hairlines and dividers
-MUTE = "#64748B"
+SANS = ["Inter", "Helvetica Neue", "Helvetica", "DejaVu Sans"]
+MONO = ["DejaVu Sans Mono"]
+
+PAPER = "#FAF9F6"
+WHITE = "#FFFFFF"
+INK = "#1F2937"
+MUTED = "#78716C"
+STONE = "#A8A29E"
+LIGHT = "#D6D3CD"
+RULE = "#E6E3DC"
+TERRA = "#D97757"
+SLATE = "#3D5A80"
+
+PILL = {
+    "accepted": ("#F6E3DB", "#A64B2A"),
+    "rejected": ("#E2E8F1", "#2F4A6D"),
+    "failed": ("#EFEDE8", "#78716C"),
+    "none": ("#F1EFEA", "#A8A29E"),
+}
 
 
 def _style():
@@ -251,16 +268,17 @@ def _style():
         {
             "font.family": "sans-serif",
             "font.sans-serif": SANS,
+            "font.monospace": MONO,
             "font.size": 9,
             "axes.labelsize": 8.5,
-            "axes.labelcolor": MUTE,
-            "axes.edgecolor": RULE,
+            "axes.labelcolor": MUTED,
+            "axes.edgecolor": LIGHT,
             "axes.linewidth": 0.8,
             "axes.spines.top": False,
             "axes.spines.right": False,
             "axes.grid": False,
-            "xtick.color": MUTE,
-            "ytick.color": MUTE,
+            "xtick.color": MUTED,
+            "ytick.color": MUTED,
             "xtick.labelsize": 8,
             "ytick.labelsize": 8,
             "xtick.major.size": 0,
@@ -269,356 +287,345 @@ def _style():
             "ytick.major.pad": 6,
             "legend.fontsize": 8,
             "legend.frameon": False,
-            "figure.facecolor": "#FFFFFF",
-            "axes.facecolor": "#FFFFFF",
+            "figure.facecolor": PAPER,
+            "axes.facecolor": WHITE,
             "savefig.dpi": 300,
-            "savefig.facecolor": "#FFFFFF",
-            "savefig.bbox": "standard",
-            "savefig.pad_inches": 0.12,
+            "savefig.facecolor": PAPER,
+            "savefig.bbox": "tight",
+            "savefig.pad_inches": 0.25,
         }
     )
     return plt
 
 
 def _frame(ax) -> None:
-    """Bottom spine only, light ticks, no boxes."""
-    for side in ("top", "right", "left"):
+    """White sheet, hairline left and bottom rules, no ticks."""
+    for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    ax.spines["bottom"].set_color(RULE)
-    ax.spines["bottom"].set_linewidth(0.8)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color(LIGHT)
+        ax.spines[side].set_linewidth(0.8)
     ax.tick_params(length=0)
 
 
 def _titles(fig, title: str, subtitle: str, tag: str | None = None) -> None:
-    fig.text(0.045, 0.955, title, fontsize=15, color=COLORS["ink"],
+    fig.text(0.045, 0.955, title, fontsize=15, color=INK,
              fontweight="bold", va="top")
-    fig.text(0.045, 0.855, subtitle, fontsize=9.2, color=COLORS["muted"], va="top")
+    fig.text(0.045, 0.845, subtitle, fontsize=9.2, color=MUTED, va="top")
     if tag:
-        fig.text(0.955, 0.955, tag, fontsize=8, color=COLORS["faint"],
-                 ha="right", va="top")
+        fig.text(0.955, 0.955, tag, fontsize=8.5, color=STONE,
+                 ha="right", va="top", fontfamily="monospace")
 
 
-def _gate(ax, bar: float, top: float, label: str = "1.05× Gate") -> None:
-    ax.text(bar + 0.035, top, label, fontsize=8, color=MUTE,
-            ha="left", va="top", zorder=6,
-            bbox={"facecolor": "#FFFFFF", "edgecolor": "none", "pad": 0.8})
-    ax.axvline(bar, color="#94A3B8", linewidth=0.9,
-               linestyle=(0, (4, 3)), zorder=1)
+def _gate(ax, bar: float, top: float, label: str | None = None) -> None:
+    ax.axvline(bar, color=INK, linewidth=0.9, linestyle=(0, (4, 3)), zorder=1)
+    if label:
+        ax.text(bar + 0.012, top, label, fontsize=8, color=INK,
+                ha="left", va="top", zorder=6, fontfamily="monospace",
+                bbox={"facecolor": WHITE, "edgecolor": "none", "pad": 1.0})
 
 
-# --- 01 · per-shape audit ---------------------------------------------------
+def _pill(ax, y: float, text: str, kind: str) -> None:
+    face, ink = PILL[kind]
+    ax.text(-0.02, y, text, transform=ax.get_yaxis_transform(),
+            ha="right", va="center", fontsize=7.2, color=ink,
+            fontfamily="monospace", zorder=6,
+            bbox={"boxstyle": "round,pad=0.5,rounding_size=0.5",
+                  "facecolor": face, "edgecolor": "none"})
 
 
-def figure_per_shape(fig, ax, audit: dict, bar: float, tag: str | None = None) -> None:
-    """The audited claim: pooled median, then one interval per shape."""
+def _num(value: float) -> str:
+    return f"{value:.3f}" if value < 1.1 else f"{value:.2f}"
+
+
+def best_per_task(rows: list[dict]) -> list[dict]:
+    """Best candidate per task: an accepted row if there is one, else the
+    fastest row that was correct on every shape."""
+    out = []
+    for task_id in reversed(TASK_ORDER):
+        task_rows = [r for r in rows if r["task_id"] == task_id]
+        ok = [r for r in task_rows if r.get("ok")]
+        valid = [r for r in task_rows
+                 if r.get("shapes_total")
+                 and r.get("shapes_passed") == r["shapes_total"]
+                 and r.get("speedup", 0.0) > 0]
+        pool = ok or valid
+        best = max(pool, key=lambda r: r["speedup"]) if pool else None
+        out.append({"task": task_id, "row": best, "total": len(task_rows),
+                    "valid": len(valid)})
+    return out
+
+
+# --- 01 · task verdicts -----------------------------------------------------
+
+
+def figure_task_verdicts(fig, ax, tasks: list[dict], bar: float,
+                         tag: str | None = None) -> None:
+    """One lollipop per task: the median, the interval, and the gate."""
+    _frame(ax)
+    low, high = 0.95, 2.20
+    ax.set_xlim(low, high)
+    ax.set_facecolor(WHITE)
+
+    for tick in (1.0, 1.25, 1.5, 1.75, 2.0):
+        ax.axvline(tick, color=RULE, linewidth=0.7, zorder=0)
+
+    ys = [len(tasks) - 1 - i for i in range(len(tasks))]
+    top = len(tasks) - 1 + 0.72
+    _gate(ax, bar, top, f"{bar:.2f}× Gate")
+
+    cleared = 0
+    for task, y in zip(tasks, ys):
+        row = task["row"]
+        name = task["task"]
+        ax.text(-0.025, y + 0.17, name, transform=ax.get_yaxis_transform(),
+                ha="right", va="center", fontsize=10, color=INK,
+                fontfamily="monospace")
+
+        if row is None:
+            ax.barh(y, 0.12, left=low, height=0.30, color="#EDEAE4",
+                    edgecolor="none", zorder=2)
+            ax.text(low + 0.06, y, "×", fontsize=11, color=STONE,
+                    ha="center", va="center", zorder=3)
+            if task["total"]:
+                text = f"{task['valid']} / {task['total']} valid"
+                badge, kind = "FAILED SHAPE CHECK", "failed"
+            else:
+                text = "not run"
+                badge, kind = "NOT RUN", "none"
+            ax.text(low + 0.20, y, text, fontsize=8.5, color=MUTED,
+                    va="center", fontfamily="monospace")
+            _pill(ax, y - 0.26, badge, kind)
+            continue
+
+        passed = bool(row.get("ok"))
+        colour = TERRA if passed else SLATE
+        if passed:
+            cleared += 1
+        speed, lo, hi = row["speedup"], row["speedup_lo"], row["speedup_hi"]
+
+        ax.hlines(y, min(bar, speed), max(bar, speed), color=colour,
+                  linewidth=1.5, alpha=0.55, zorder=2)
+        ax.hlines(y, lo, hi, color=colour, linewidth=2.2, zorder=3)
+        ax.vlines([lo, hi], y - 0.10, y + 0.10, color=colour,
+                  linewidth=0.9, zorder=3)
+        ax.scatter([speed], [y], s=90, color=colour, edgecolor=WHITE,
+                   linewidth=1.4, zorder=4)
+        label_x = max(lo, low + 0.02)
+        ax.text(label_x, y + 0.25,
+                f"{_num(speed)}×   95% CI {lo:.2f}–{hi:.2f}",
+                fontsize=8.6, color=INK, va="bottom", ha="left",
+                fontfamily="monospace", zorder=5)
+
+        if passed:
+            _pill(ax, y - 0.26, "ACCEPTED", "accepted")
+        else:
+            _pill(ax, y - 0.26, f"REJECTED (LB {lo:.2f} < {bar:.2f})",
+                  "rejected")
+
+    ax.set_ylim(-0.68, top + 0.10)
+    ax.set_yticks([])
+    ax.set_xticks([1.0, 1.25, 1.5, 1.75, 2.0])
+    ax.set_xticklabels(["1.00", "1.25", "1.50", "1.75", "2.00"],
+                       fontfamily="monospace", fontsize=8)
+    ax.set_xlabel("Speed-up over baseline  ·  95% bootstrap CI (×)",
+                  labelpad=8)
+
+    total = len(tasks)
+    if cleared:
+        verb = "clears" if cleared == 1 else "clear"
+        sub = (f"{cleared} of {total} tasks {verb} the {bar:.2f}× gate — and it "
+               "reads the interval's floor, not the median.")
+    else:
+        sub = (f"No task clears the {bar:.2f}× gate — it reads the interval's "
+               "floor, not the median.")
+    _titles(fig, f"Task Verdicts — {tag or 'run'}", sub)
+
+
+# --- 02 · per-shape audit ---------------------------------------------------
+
+
+def figure_shape_audit(fig, ax, audit: dict, bar: float,
+                       tag: str | None = None) -> None:
+    """The audited kernel, one bar per shape, latency at the end of each bar."""
     _frame(ax)
     p = audit["pooled"]
     passed = str(audit.get("verdict", "")).startswith("PASSED")
-    hero_colour = ACCENT if passed else REJECT
     task = audit["task_id"]
 
     shapes = sorted(audit.get("shapes", []),
                     key=lambda s: s["speedup"], reverse=True)
-    shape_ys = [1.7 - 0.85 * i for i in range(len(shapes))]
+    low = 0.95
 
-    low = min([0.94] + [s["lo"] for s in shapes]) - 0.01
-    # leave room for the direct label at the end of the widest interval
-    widest = max([p["hi"]] + [s["hi"] for s in shapes])
-    high = max(2.9, widest + 0.55 * (widest - low))
+    pooled_label = (f"{p['speedup']:.2f}×   95% CI "
+                    f"{p['lo']:.2f}–{p['hi']:.2f}")
+    entries = [{
+        "value": p["speedup"], "lo": p["lo"], "hi": p["hi"],
+        "colour": TERRA if passed else SLATE, "label": pooled_label,
+        "name": "Pooled (all shapes)", "font": 10.2, "family": "sans-serif",
+    }]
 
-    ax.axvspan(low, bar, color=GATE_FILL, zorder=0)
-    ax.axhline(2.45, color=RULE, linewidth=0.8, zorder=1)
-    _gate(ax, bar, 3.58)
-
-    # pooled row, held apart above the shapes
-    ax.hlines(3.1, p["lo"], p["hi"], color=hero_colour, linewidth=2.2,
-              alpha=0.95, zorder=3)
-    ax.scatter([p["speedup"]], [3.1], s=110, color=hero_colour,
-               edgecolor="#FFFFFF", linewidth=1.2, zorder=4)
-    ax.text(-0.025, 3.1, "Pooled (all shapes)", transform=ax.get_yaxis_transform(),
-            ha="right", va="center", fontsize=10.5, color=COLORS["ink"],
-            fontweight="bold")
-    ax.annotate(f"{p['speedup']:.2f}×  [CI: {p['lo']:.2f}–{p['hi']:.2f}]",
-                xy=(p["hi"], 3.1), xytext=(10, 0), textcoords="offset points",
-                va="center", fontsize=10.5, color=hero_colour,
-                fontweight="bold", zorder=5)
-
-    for shape, y in zip(shapes, shape_ys):
-        name = " × ".join(f"{d:,}" for d in shape["shape"])
+    for shape in shapes:
         base_us = (shape.get("ms_baseline") or 0) * 1000
         cand_us = base_us / shape["speedup"] if base_us else 0.0
-        ax.hlines(y, shape["lo"], shape["hi"], color="#94A3B8",
-                  linewidth=1.5, alpha=0.9, zorder=3)
-        ax.scatter([shape["speedup"]], [y], s=58, color="#94A3B8",
-                   edgecolor="#FFFFFF", linewidth=1.0, zorder=4)
-        ax.text(-0.025, y, name, transform=ax.get_yaxis_transform(),
-                ha="right", va="center", fontsize=10, color=COLORS["muted"])
-        dp = 1 if base_us >= 10 else 2
-        delta = (f"  ({base_us:.{dp}f} → {cand_us:.{dp}f} µs)" if base_us else "")
-        ax.annotate(f"{shape['speedup']:.2f}×{delta}", xy=(shape["hi"], y),
-                    xytext=(10, 0), textcoords="offset points", va="center",
-                    fontsize=9.5, color=COLORS["ink"], zorder=5)
+        dp = 1 if base_us >= 5 else 2
+        label = (f"{shape['speedup']:.2f}×   {base_us:.{dp}f} → "
+                 f"{cand_us:.{dp}f} µs" if base_us
+                 else f"{shape['speedup']:.2f}×")
+        entries.append({
+            "value": shape["speedup"], "lo": shape["lo"], "hi": shape["hi"],
+            "colour": SLATE, "label": label,
+            "name": " × ".join(f"{d:,}" for d in shape["shape"]),
+            "font": 9.6, "family": "monospace",
+        })
 
+    # Size the axis so the longest monospace label ends inside the sheet,
+    # instead of reserving a fixed margin that leaves a void on other runs.
+    axes_in = fig.get_size_inches()[0] * ax.get_position().width
+    char_in = 0.602 * 8.6 / 72
+    high = 2.60
+    for entry in entries:
+        m = char_in * len(entry["label"]) / axes_in
+        high = max(high, (entry["hi"] + 0.035 - m * low) / (1 - m) + 0.02)
     ax.set_xlim(low, high)
-    ax.set_ylim(-0.55, 3.75)
-    ax.set_yticks([])
-    ax.set_xticks([t for t in (1.0, 1.5, 2.0, 2.5, 3.0, 3.5) if t < high])
-    ax.set_xlabel("Speed-up over baseline (×)", labelpad=8)
 
-    verdict = "clears" if passed else "does not clear"
+    rule_y = 2.75
+    pooled_y = 3.30
+    ys = [2.00 - 0.95 * i for i in range(len(shapes))]
+
+    ax.axvspan(low, bar, color="#F3F1EC", zorder=0)
+    _gate(ax, bar, pooled_y + 0.48, f"{bar:.2f}× Gate")
+
+    def row(y, entry):
+        ax.barh(y, max(entry["value"] - 1.0, 0.004), left=1.0, height=0.36,
+                color=entry["colour"], alpha=0.18, edgecolor="none", zorder=2)
+        ax.hlines(y, entry["lo"], entry["hi"], color=entry["colour"],
+                  linewidth=1.9, zorder=3)
+        ax.vlines([entry["lo"], entry["hi"]], y - 0.10, y + 0.10,
+                  color=entry["colour"], linewidth=0.9, zorder=3)
+        ax.scatter([entry["value"]], [y], s=70, color=entry["colour"],
+                   edgecolor=WHITE, linewidth=1.2, zorder=4)
+        ax.text(-0.025, y, entry["name"], transform=ax.get_yaxis_transform(),
+                ha="right", va="center", fontsize=entry["font"], color=INK,
+                fontfamily=entry["family"])
+        ax.text(entry["hi"] + 0.035, y, entry["label"], fontsize=8.6,
+                color=INK, va="center", ha="left", fontfamily="monospace",
+                zorder=5)
+
+    row(pooled_y, entries[0])
+    ax.axhline(rule_y, color=RULE, linewidth=0.9, zorder=1)
+    for entry, y in zip(entries[1:], ys):
+        row(y, entry)
+
+    ax.set_ylim(-0.60, pooled_y + 0.72)
+    ax.set_yticks([])
+    ticks = [t for t in (1.0, 1.5, 2.0, 2.5, 3.0) if t < high - 0.02]
+    ax.set_xticks(ticks)
+    ax.set_xticklabels([f"{t:.1f}" for t in ticks],
+                       fontfamily="monospace", fontsize=8)
+    ax.set_xlabel("Speed-up over baseline  ·  95% bootstrap CI (×)",
+                  labelpad=8)
+
     _titles(
         fig,
         f"Audited Speedup by Tensor Shape — {task}",
-        f"Pooled {p['speedup']:.2f}× (95% CI: {p['lo']:.2f}–{p['hi']:.2f}) "
-        f"{verdict} the {bar:.2f}× statistical gate",
+        f"Pooled {p['speedup']:.2f}× (95% CI {p['lo']:.2f}–{p['hi']:.2f}) "
+        f"{'clears' if passed else 'does not clear'} the {bar:.2f}× gate  ·  "
+        "latency in µs",
         tag,
     )
 
 
-# --- 02 · evolution trajectory ---------------------------------------------
+# --- 03 · candidate funnel --------------------------------------------------
 
 
-def figure_evolution(fig, ax, rows: list[dict], bar: float,
-                     tag: str | None = None, caption: str | None = None) -> None:
-    """Every candidate by generation, with the best accepted step line on top."""
+def figure_funnel(fig, ax, runs: list[tuple[str, list[dict]]]) -> None:
+    """100% stacked bars: every candidate in exactly one outcome bucket."""
     _frame(ax)
-    lane = 0.84
-    grouped: dict[int, list[dict]] = defaultdict(list)
-    for row in rows:
-        grouped[row["generation"]].append(row)
-    for group in grouped.values():
-        group.sort(key=lambda r: r["candidate"])
+    ax.spines["left"].set_visible(False)
+    ax.set_facecolor(WHITE)
 
-    def offsets(items: list[dict]) -> list[float]:
-        n = len(items)
-        if n == 1:
-            return [0.0]
-        step = 0.60 / (n - 1)
-        return [(i - (n - 1) / 2) * step for i in range(n)]
-
-    def correct(row: dict) -> bool:
-        total = row.get("shapes_total") or 0
-        return bool(total) and row.get("shapes_passed") == total
-
-    counts = {"gate": 0, "slow": 0, "invalid": 0}
-    offscale_y = 0.95
-    for gen in sorted(grouped):
-        group = grouped[gen]
-        offs = offsets(group)
-        xs = [gen + o for o in offs]
-        for x, row in zip(xs, group):
-            speed = row.get("speedup", 0.0)
-            if row.get("ok"):
-                counts["gate"] += 1
-                ax.scatter([x], [speed], s=64, color=ACCENT, edgecolor="#FFFFFF",
-                           linewidth=0.9, zorder=5)
-            elif correct(row) and speed > 0:
-                counts["slow"] += 1
-                if speed >= 0.94:
-                    ax.scatter([x], [speed], s=30, color=REJECT, alpha=0.85,
-                               linewidth=0, zorder=4)
-                else:
-                    # a real timing far below the plotted range: show it at the
-                    # floor with its value, rather than silently dropping a miss
-                    ax.scatter([x], [offscale_y], marker="v", s=30, color=REJECT,
-                               linewidth=0, zorder=4)
-                    ax.annotate(f"{speed:.2f}×", xy=(x, offscale_y),
-                                xytext=(6, 0), textcoords="offset points",
-                                fontsize=7.2, color=REJECT, ha="left",
-                                va="center", zorder=5)
-            else:
-                counts["invalid"] += 1
-                ax.scatter([x], [lane], s=18, color="#E2E8F0", alpha=0.9,
-                           linewidth=0, zorder=2)
-
-    ax.axhspan(0.78, 0.90, color="#F8FAFC", zorder=0)
-    ax.axhline(0.90, color=RULE, linewidth=0.8, zorder=0)
-    ax.axhspan(0.90, bar, color=GATE_FILL, zorder=0)
-    ax.axhline(bar, color="#94A3B8", linewidth=0.9,
-               linestyle=(0, (4, 3)), zorder=1)
-    last = max(grouped)
-    right = last + 0.6
-    ax.text(right - 0.18, bar + 0.012, f"{bar:.2f}× Gate", fontsize=8,
-            color=MUTE, ha="right", va="bottom", zorder=6)
-
-    best = 1.0
-    steps: list[tuple[int, float]] = []
-    for gen in sorted(grouped):
-        for row in grouped[gen]:
-            if row.get("ok") and row["speedup"] > best:
-                best = row["speedup"]
-        if best > 1.0:
-            steps.append((gen, best))
-    if steps:
-        ax.step([x for x, _ in steps], [y for _, y in steps], where="post",
-                color=ACCENT, linewidth=2.4, zorder=6,
-                solid_capstyle="round")
-        first_gen, first_value = steps[0]
-        last_gen, last_value = steps[-1]
-        ax.annotate(f"first to clear · {first_value:.2f}×",
-                    xy=(first_gen, first_value),
-                    xytext=(first_gen + 0.28, 1.63), fontsize=8.2,
-                    color=ACCENT, ha="left", va="bottom",
-                    arrowprops={"arrowstyle": "-", "color": ACCENT,
-                                "linewidth": 0.8, "shrinkA": 0, "shrinkB": 4})
-        ax.annotate(f"best · {last_value:.2f}×",
-                    xy=(last_gen, last_value),
-                    xytext=(last_gen + 0.12, 1.50), fontsize=8.2,
-                    color=ACCENT, ha="right", va="top",
-                    arrowprops={"arrowstyle": "-", "color": ACCENT,
-                                "linewidth": 0.8, "shrinkA": 0, "shrinkB": 4})
-
-    ax.set_xlim(-0.45, right)
-    ax.set_ylim(0.78, 1.70)
-    ax.set_xticks(range(0, last + 1))
-    ax.set_yticks([lane, 1.0, 1.2, 1.4, 1.6])
-    ax.set_yticklabels(["invalid", "1.0", "1.2", "1.4", "1.6"])
-    ax.set_xlabel("Generation", labelpad=8)
-    ax.set_ylabel("Speed-up over baseline (×)", labelpad=8)
-
-    valid = counts["gate"] + counts["slow"]
-    span = f"generations 0–{last}" if last else "generation 0"
-    best = max((r["speedup"] for r in rows if r.get("ok")), default=None)
-    tail = f"best accepted {best:.2f}×" if best else "none cleared the gate"
-    _titles(
-        fig,
-        f"Search Trajectory — {tag or 'run'}",
-        f"{len(rows)} candidates  ·  {span}  ·  {valid} valid timings  ·  "
-        f"{counts['gate']} cleared  ·  {tail}",
-        None,
-    )
-    note = ("Grey: no valid timing — compile error, shape mismatch, or a kernel "
-            "that did not write every element.")
-    foot = f"{note}  {caption}" if caption else note
-    fig.text(0.045, 0.028, foot, fontsize=7, color=COLORS["faint"], va="bottom")
-
-
-# --- 03 · task gate comparison ---------------------------------------------
-
-
-def figure_task_gate(fig, ax, tasks: list[dict], bar: float,
-                     tag: str | None = None) -> None:
-    """Best candidate per task: the CI floor is the decision, not the median."""
-    _frame(ax)
-    low = 0.98
-    high = 2.95
-    ax.axvspan(low, bar, color=GATE_FILL, zorder=0)
-    _gate(ax, bar, 2.72, label=f"{bar:.2f}× Gate")
-
-    for index, task in enumerate(tasks):
-        y = len(tasks) - 1 - index
-        row = task["row"]
-        name = task["task"]
-        ax.text(-0.025, y + 0.17, name, transform=ax.get_yaxis_transform(),
-                ha="right", va="center", fontsize=10.5, color=COLORS["ink"])
-        if row is None:
-            ax.scatter([1.0], [y - 0.16], marker="x", s=46, color="#94A3B8",
-                       linewidth=1.6, zorder=4)
-            ax.text(1.07, y - 0.16, "failed correctness", fontsize=9.5,
-                    color=COLORS["muted"], va="center")
-            ax.text(-0.025, y - 0.15, "FAILED", transform=ax.get_yaxis_transform(),
-                    ha="right", va="center", fontsize=8.5, color="#94A3B8",
-                    fontweight="bold")
-        else:
-            passed = bool(row.get("ok"))
-            colour = ACCENT if passed else REJECT
-            digits = 3 if row["speedup"] < 1.1 else 2
-            ax.hlines(y, row["speedup_lo"], row["speedup_hi"], color=colour,
-                      linewidth=2.0, alpha=0.9, zorder=3)
-            ax.scatter([row["speedup"]], [y], s=90, color=colour,
-                       edgecolor="#FFFFFF", linewidth=1.1, zorder=4)
-            ax.annotate(
-                f"{row['speedup']:.{digits}f}×  "
-                f"[{row['speedup_lo']:.2f}–{row['speedup_hi']:.2f}]",
-                xy=(row["speedup_hi"], y), xytext=(10, 0),
-                textcoords="offset points", va="center", fontsize=10,
-                color=colour, fontweight="bold", zorder=5)
-            ax.text(-0.025, y - 0.15, "ACCEPTED" if passed else "REJECTED",
-                    transform=ax.get_yaxis_transform(), ha="right", va="center",
-                    fontsize=8.5, color=colour, fontweight="bold")
-            if not passed:
-                ax.annotate(
-                    f"CI floor {row['speedup_lo']:.2f}× < {bar:.2f}× gate",
-                    xy=(row["speedup_lo"], y), xytext=(6, -15),
-                    textcoords="offset points", fontsize=8, color=REJECT,
-                    ha="left", va="top", zorder=5)
-
-    ax.set_xlim(low, high)
-    ax.set_ylim(-0.55, 2.8)
-    ax.set_yticks([])
-    ax.set_xticks([1.0, 1.5, 2.0, 2.5])
-    ax.set_xlabel("Best candidate's median and 95% bootstrap CI (×)", labelpad=8)
-    _titles(
-        fig,
-        f"Best Candidate per Task — {tag or 'run'}",
-        f"silu_mul's median is 1.046×, but its CI floor of 1.03× sits below "
-        f"the {bar:.2f}× bar — the gate reads the floor, not the median.",
-        None,
-    )
-
-
-# --- 04 · run ablation ------------------------------------------------------
-
-
-def figure_ablation(fig, ax, runs: list[tuple[str, list[dict]]]) -> None:
-    """Every candidate in every run, in exactly one outcome bucket."""
-    _frame(ax)
-    inks = {"Accepted": "#FFFFFF", "Rejected · speed": COLORS["ink"],
-            "Shape mismatch": COLORS["ink"], "Compile error": COLORS["ink"]}
     cats = [
-        ("Accepted", ACCENT, lambda r: bool(r.get("ok"))),
-        ("Rejected · speed", REJECT,
+        ("accepted", "accepted", TERRA, WHITE,
+         lambda r: bool(r.get("ok"))),
+        ("slow", "slow", SLATE, WHITE,
          lambda r: not r.get("ok") and verdict(r) == "slow"),
-        ("Shape mismatch", "#CBD5E1",
+        ("wrong", "wrong", LIGHT, INK,
          lambda r: not r.get("ok") and verdict(r) == "mismatch"),
-        ("Compile error", "#94A3B8",
+        ("compile", "compile", "#78716C", WHITE,
          lambda r: not r.get("ok") and verdict(r) == "compile"),
     ]
+
+    labelled = []  # small segments get a callout above the bar
     totals = [len(rows) for _, rows in runs]
     ys = list(range(len(runs) - 1, -1, -1))
 
     for (name, rows), y, total in zip(runs, ys, totals):
         left = 0.0
-        for label, colour, match in cats:
+        for key, word, colour, ink, match in cats:
             n = sum(1 for r in rows if match(r))
-            width = 100.0 * n / total if total else 0.0
-            if width > 0:
-                ax.barh(y, width, left=left, height=0.62, color=colour,
-                        edgecolor="#FFFFFF", linewidth=1.4, zorder=2)
-                text = (f"{n} · {width:.0f}%" if width >= 11
-                        else f"{n}\n{width:.0f}%")
-                ax.text(left + width / 2, y, text, ha="center", va="center",
-                        fontsize=8 if width >= 11 else 7.2,
-                        color=inks[label], fontweight="bold", zorder=3,
-                        linespacing=0.95)
-            left += width
-        ax.text(-1.5, y, name, ha="right", va="center", fontsize=10.5,
-                color=COLORS["ink"])
-        ax.text(-1.5, y - 0.34, f"n={total}", ha="right", va="center",
-                fontsize=7.5, color=COLORS["faint"])
+            share = 100.0 * n / total if total else 0.0
+            if not n:
+                continue
+            ax.barh(y, share, left=left, height=0.54, color=colour,
+                    edgecolor=WHITE, linewidth=1.2, zorder=2)
+            centre = left + share / 2
+            if share >= 14:
+                ax.text(centre, y, f"{n} {word} · {share:.0f}%",
+                        ha="center", va="center", fontsize=7.5, color=ink,
+                        fontfamily="monospace", zorder=3)
+            elif share >= 6:
+                ax.text(centre, y, f"{n}", ha="center", va="center",
+                        fontsize=7.5, color=ink, fontfamily="monospace",
+                        zorder=3)
+            else:
+                labelled.append((centre, y, n, word, colour))
+            left += share
+
+        ax.text(-1.0, y, f"{name}  ·  n={total}", ha="right", va="center",
+                fontsize=8.4, color=INK, fontfamily="monospace")
+
+    for centre, y, n, word, colour in labelled:
+        x, ha = centre, "center"
+        if centre < 13:
+            x, ha = max(centre, 1.0), "left"
+        elif centre > 87:
+            x, ha = min(centre, 99.0), "right"
+        ink = "#B4573A" if colour == TERRA else "#57534E"
+        ax.text(x, y + 0.33, f"{n} {word}", ha=ha, va="bottom", fontsize=7.2,
+                color=ink, fontfamily="monospace", zorder=4)
 
     ax.set_xlim(0, 100)
-    ax.set_ylim(-0.6, len(runs) - 0.35)
+    ax.set_ylim(-0.60, len(runs) - 0.32)
     ax.set_yticks([])
     ax.set_xticks([0, 25, 50, 75, 100])
-    ax.set_xticklabels(["0", "25", "50", "75", "100%"])
+    ax.set_xticklabels(["0", "25", "50", "75", "100%"],
+                       fontfamily="monospace", fontsize=8)
     ax.set_xlabel("Share of candidates", labelpad=8)
 
     from matplotlib.patches import Patch
 
     handles = [Patch(facecolor=colour, edgecolor="none", label=label)
-               for label, colour, _ in cats]
-    fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(0.955, 0.955),
+               for label, colour in (
+                   ("Accepted", TERRA),
+                   ("Valid but slow (CI < 1.05×)", SLATE),
+                   ("Shape mismatch", LIGHT),
+                   ("Compile error", "#78716C"),
+               )]
+    fig.legend(handles=handles, loc="upper left", bbox_to_anchor=(0.043, 0.762),
                ncol=4, frameon=False, fontsize=8, handlelength=0.9,
-               handletextpad=0.4, columnspacing=1.4)
+               handletextpad=0.5, columnspacing=1.6)
 
-    rejected = sum(totals) - sum(
-        sum(1 for r in rows if r.get("ok")) for _, rows in runs)
+    counts = {key: sum(1 for _, rows in runs for r in rows if match(r))
+              for key, _, _, _, match in cats}
+    total = sum(totals)
     _titles(
         fig,
-        "What Each Search Produced",
-        f"{sum(totals)} candidates  ·  4 cleared the gate  ·  "
-        f"{rejected} rejected for speed, shape mismatch, or a compile error",
+        "Candidate Funnel — every prompt revision",
+        f"{total} candidates  ·  {counts['accepted']} accepted  ·  "
+        f"{counts['wrong']} failed a shape check  ·  "
+        f"{counts['compile']} did not compile  ·  "
+        f"{counts['slow']} were correct but below the gate",
     )
 
 
@@ -629,7 +636,7 @@ def figure_ablation(fig, ax, runs: list[tuple[str, list[dict]]]) -> None:
 
 def write_run(run_dir: Path, out_dir: Path | None = None,
               subtitle: str | None = None) -> list[Path]:
-    """Write the per-run audit plate and the per-run search trajectory.
+    """Write one run's verdict plate, plus its audit plate when one exists.
 
     Raises ImportError when matplotlib is missing; callers that must not die
     (the notebook at the end of a paid session) catch it.
@@ -649,29 +656,29 @@ def write_run(run_dir: Path, out_dir: Path | None = None,
 
     written: list[Path] = []
 
-    if audit:
-        fig, ax = plt.subplots(figsize=(8.5, 3.8), layout="none")
-        fig.subplots_adjust(left=0.27, right=0.90, top=0.72, bottom=0.17)
-        figure_per_shape(fig, ax, audit, bar, tag=run_dir.name)
-        path = out_dir / "01_per_shape_audit.png"
-        fig.savefig(path)
-        plt.close(fig)
-        written.append(path)
-
-    fig, ax = plt.subplots(figsize=(9.0, 4.2), layout="none")
-    fig.subplots_adjust(left=0.10, right=0.965, top=0.76, bottom=0.16)
-    figure_evolution(fig, ax, rows, bar, tag=run_dir.name, caption=subtitle)
-    path = out_dir / "02_evolution_trajectory.png"
+    fig, ax = plt.subplots(figsize=(8.2, 3.6), layout="none")
+    fig.subplots_adjust(left=0.20, right=0.965, top=0.72, bottom=0.17)
+    figure_task_verdicts(fig, ax, best_per_task(rows), bar, tag=run_dir.name)
+    path = out_dir / "01_task_verdicts.png"
     fig.savefig(path)
     plt.close(fig)
     written.append(path)
+
+    if audit:
+        fig, ax = plt.subplots(figsize=(8.2, 3.4), layout="none")
+        fig.subplots_adjust(left=0.255, right=0.975, top=0.72, bottom=0.17)
+        figure_shape_audit(fig, ax, audit, bar, tag=run_dir.name)
+        path = out_dir / "02_per_shape_audit.png"
+        fig.savefig(path)
+        plt.close(fig)
+        written.append(path)
 
     (out_dir / "FIGURES.md").write_text(_figures_md(rows, md, bar, written))
     return written
 
 
 def write_suite(base: Path, out_dir: Path | None = None) -> list[Path]:
-    """The four report figures, drawn across every run under `base`."""
+    """The three report figures, drawn across every run under `base`."""
     plt = _style()
     base = Path(base)
     runs = [d for d in sorted(base.iterdir()) if (d / "trials.jsonl").exists()]
@@ -688,53 +695,33 @@ def write_suite(base: Path, out_dir: Path | None = None) -> list[Path]:
     primary_dir, primary_audit = primary
 
     written: list[Path] = []
-    bar = 1.05
+    rows = load(primary_dir)
+    md = meta(primary_dir)
+    bar = float((md.get("budget") or {}).get("min_speedup", 1.05))
+
+    fig, ax = plt.subplots(figsize=(8.2, 3.6), layout="none")
+    fig.subplots_adjust(left=0.20, right=0.965, top=0.72, bottom=0.17)
+    figure_task_verdicts(fig, ax, best_per_task(rows), bar,
+                         tag=primary_dir.name)
+    path = out_dir / "01_task_verdicts.png"
+    fig.savefig(path)
+    plt.close(fig)
+    written.append(path)
 
     if primary_audit:
-        md = meta(primary_dir)
-        bar = float((md.get("budget") or {}).get("min_speedup", 1.05))
-        fig, ax = plt.subplots(figsize=(8.5, 3.8), layout="none")
-        fig.subplots_adjust(left=0.27, right=0.90, top=0.72, bottom=0.17)
-        figure_per_shape(fig, ax, primary_audit, bar, tag=primary_dir.name)
-        path = out_dir / "01_per_shape_audit.png"
+        fig, ax = plt.subplots(figsize=(8.2, 3.4), layout="none")
+        fig.subplots_adjust(left=0.255, right=0.975, top=0.72, bottom=0.17)
+        figure_shape_audit(fig, ax, primary_audit, bar,
+                           tag=primary_dir.name)
+        path = out_dir / "02_per_shape_audit.png"
         fig.savefig(path)
         plt.close(fig)
         written.append(path)
 
-    rows = load(primary_dir)
-    md = meta(primary_dir)
-    bar = float((md.get("budget") or {}).get("min_speedup", 1.05))
-    fig, ax = plt.subplots(figsize=(9.0, 4.2), layout="none")
-    fig.subplots_adjust(left=0.10, right=0.965, top=0.76, bottom=0.16)
-    figure_evolution(fig, ax, rows, bar, tag=primary_dir.name)
-    path = out_dir / "02_evolution_trajectory.png"
-    fig.savefig(path)
-    plt.close(fig)
-    written.append(path)
-
-    tasks = []
-    for task_id in reversed(TASK_ORDER):
-        task_rows = [r for r in rows if r["task_id"] == task_id]
-        ok = [r for r in task_rows if r.get("ok")]
-        correct = [r for r in task_rows
-                   if r.get("shapes_total")
-                   and r.get("shapes_passed") == r["shapes_total"]
-                   and r.get("speedup", 0.0) > 0]
-        pool = ok or correct
-        best = max(pool, key=lambda r: r["speedup"]) if pool else None
-        tasks.append({"task": task_id, "row": best})
-    fig, ax = plt.subplots(figsize=(8.5, 3.5), layout="none")
-    fig.subplots_adjust(left=0.16, right=0.93, top=0.70, bottom=0.19)
-    figure_task_gate(fig, ax, tasks, bar, tag=primary_dir.name)
-    path = out_dir / "03_task_gate_comparison.png"
-    fig.savefig(path)
-    plt.close(fig)
-    written.append(path)
-
-    fig, ax = plt.subplots(figsize=(9.0, 4.0), layout="none")
-    fig.subplots_adjust(left=0.11, right=0.95, top=0.66, bottom=0.16)
-    figure_ablation(fig, ax, [(run.name, load(run)) for run in runs])
-    path = out_dir / "04_run_ablation_funnel.png"
+    fig, ax = plt.subplots(figsize=(8.2, 3.2), layout="none")
+    fig.subplots_adjust(left=0.125, right=0.955, top=0.62, bottom=0.16)
+    figure_funnel(fig, ax, [(run.name, load(run)) for run in runs])
+    path = out_dir / "03_candidate_funnel.png"
     fig.savefig(path)
     plt.close(fig)
     written.append(path)
@@ -745,10 +732,10 @@ def write_suite(base: Path, out_dir: Path | None = None) -> list[Path]:
 def _figures_md(rows: list[dict], md: dict, bar: float, paths: list[Path]) -> str:
     h = headline(rows, md)
     what = {
-        "01_per_shape_audit.png":
-            "the audited median and CI per shape, pooled row separated",
-        "02_evolution_trajectory.png":
-            "every candidate by generation; the step line is the best accepted",
+        "01_task_verdicts.png":
+            "best candidate per task, with the CI the gate reads",
+        "02_per_shape_audit.png":
+            "the audited kernel per shape, latency at the end of each bar",
     }
     lines = [
         f"# Figures — {md.get('run_name', 'run')}",

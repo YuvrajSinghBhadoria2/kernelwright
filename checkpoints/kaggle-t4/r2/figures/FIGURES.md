@@ -4,6 +4,6 @@
 
 | figure | what it shows |
 |---|---|
-| `02_evolution_trajectory.png` | every candidate by generation; the step line is the best accepted |
+| `01_task_verdicts.png` | best candidate per task, with the CI the gate reads |
 
 Regenerate with `python -m kernelwright.cli figures --run r2`.

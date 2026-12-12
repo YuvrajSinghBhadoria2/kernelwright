@@ -43,17 +43,16 @@ faster softmax" without that table would be the sort of thing this project
 exists to avoid — and the lower CI bound, not the median, is what the gate
 reads: 1.10 > 1.05, and it was 1.12 on the first audit.
 
-![r3 per-shape audit](checkpoints/kaggle-t4/figures/01_per_shape_audit.png)
+![r3 per-shape audit](checkpoints/kaggle-t4/figures/02_per_shape_audit.png)
 
 Figures are written by the run that produced the numbers
-(`kernelwright/figures.py`): the audit plate above (pooled median, then every
-shape's interval and latency), the search trajectory, the three tasks against
-the same gate, and every run's outcome —
-[`01`](checkpoints/kaggle-t4/figures/01_per_shape_audit.png),
-[`02`](checkpoints/kaggle-t4/figures/02_evolution_trajectory.png),
-[`03`](checkpoints/kaggle-t4/figures/03_task_gate_comparison.png),
-[`04`](checkpoints/kaggle-t4/figures/04_run_ablation_funnel.png). Runs with no
-winner are drawn too; the miss is the result.
+(`kernelwright/figures.py`): the per-shape audit above (pooled median, then
+every shape's interval and latency), the three tasks against the same gate, and
+every run's outcome —
+[`01_task_verdicts`](checkpoints/kaggle-t4/figures/01_task_verdicts.png),
+[`02_per_shape_audit`](checkpoints/kaggle-t4/figures/02_per_shape_audit.png),
+[`03_candidate_funnel`](checkpoints/kaggle-t4/figures/03_candidate_funnel.png).
+Runs with no winner are drawn too; the miss is the result.
 
 One run had to withhold a number: `r4/invalid.json` lists two per-shape timings
 that were real measurements of memory a kernel never wrote (the stale-grid bug
