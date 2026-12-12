@@ -45,11 +45,12 @@ reads: 1.10 > 1.05, and it was 1.12 on the first audit.
 
 ![r3 summary](checkpoints/kaggle-t4/r3/figures/00_summary.png)
 
-Every run writes these four panels in the session that produced the numbers
-(`kernelwright/figures.py`): (a) every measured candidate with the best accepted
-speedup as a step line, (b) median vs CI lower bound — the gate itself, (c) where
-the budget went, (d) accepted kernels per shape. Runs with no winner are drawn
-too; the miss is the result. All four prompt revisions side by side:
+Every run writes these figures in the session that produced the numbers
+(`kernelwright/figures.py`): the claim plate (pooled median and every shape's
+interval, re-measured), then (a) every measured candidate with the best accepted
+speedup as a step line, (b) each candidate's median and CI against the gate,
+(c) where the budget went. Runs with no winner are drawn too; the miss is the
+result. All four prompt revisions side by side:
 [`figures/00_runs.png`](checkpoints/kaggle-t4/figures/00_runs.png).
 
 One run had to withhold a number: `r4/invalid.json` lists two per-shape timings
