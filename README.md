@@ -43,21 +43,23 @@ faster softmax" without that table would be the sort of thing this project
 exists to avoid — and the lower CI bound, not the median, is what the gate
 reads: 1.10 > 1.05, and it was 1.12 on the first audit.
 
-![r3 summary](checkpoints/kaggle-t4/r3/figures/00_summary.png)
+![r3 per-shape audit](checkpoints/kaggle-t4/figures/01_per_shape_audit.png)
 
-Every run writes these figures in the session that produced the numbers
-(`kernelwright/figures.py`): the claim plate (pooled median and every shape's
-interval, re-measured), then (a) every measured candidate with the best accepted
-speedup as a step line, (b) each candidate's median and CI against the gate,
-(c) where the budget went. Runs with no winner are drawn too; the miss is the
-result. All four prompt revisions side by side:
-[`figures/00_runs.png`](checkpoints/kaggle-t4/figures/00_runs.png).
+Figures are written by the run that produced the numbers
+(`kernelwright/figures.py`): the audit plate above (pooled median, then every
+shape's interval and latency), the search trajectory, the three tasks against
+the same gate, and every run's outcome —
+[`01`](checkpoints/kaggle-t4/figures/01_per_shape_audit.png),
+[`02`](checkpoints/kaggle-t4/figures/02_evolution_trajectory.png),
+[`03`](checkpoints/kaggle-t4/figures/03_task_gate_comparison.png),
+[`04`](checkpoints/kaggle-t4/figures/04_run_ablation_funnel.png). Runs with no
+winner are drawn too; the miss is the result.
 
 One run had to withhold a number: `r4/invalid.json` lists two per-shape timings
 that were real measurements of memory a kernel never wrote (the stale-grid bug
-below). The figure drops those rows and says so in the footnote rather than
-redrawing a 3.05× that is not true. A plotting pass that can quietly keep a bad
-number would undo the point of the gate.
+below). Those rows never enter the pooled median the figures draw, and the
+audit plate is a separate re-measurement rather than a replot of the search.
+A pipeline that could quietly keep a bad number would undo the point of the gate.
 
 What that run actually showed, which is more interesting than the number:
 

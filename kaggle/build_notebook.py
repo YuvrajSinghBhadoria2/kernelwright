@@ -247,7 +247,7 @@ if AUDITS:
         audit_verdicts[src.name] = data["verdict"]
         print("wrote", run_dir / "AUDIT.md", "and", run_dir / "audit.json")
 
-        # Re-draw the run's figures so panel (d) uses this re-measurement.
+        # Re-draw the run's figures so the audit plate uses this re-measurement.
         try:
             for png in figures_mod.write_run(run_dir, subtitle=SUBTITLE):
                 print("figure:", png)
